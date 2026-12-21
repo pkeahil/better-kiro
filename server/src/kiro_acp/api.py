@@ -1,0 +1,292 @@
+"""HTTP API for frontends. Commands are POST requests. Events are streamed
+over SSE.
+
+    POST /sessions                      {"cwd"?}          -> session
+    GET  /sessions                                        -> [session]
+    POST /sessions/{id}/open                              -> 204
+    POST /sessions/{id}/prompt          {"text"}          -> 202
+    POST /sessions/{id}/cancel                            -> 204
+    GET  /sessions/{id}/events          SSE, resumes from Last-Event-ID
+    POST /permissions/{id}              {"optionId"|null} -> 204
+
+A session is ``{"id", "cwd", "title", "updatedAt"}``. ``GET /sessions`` lists
+every session Kiro has stored, newest first. A stored session must be opened
+before its other endpoints work. Opening it makes Kiro replay its history into
+the event stream. Sessions created with ``POST /sessions`` are already open.
+
+Each SSE message uses the event's id as its SSE ``id``. The message body is
+JSON: ``{"id", "type", "data"}``.
+
+Protection against web pages and DNS rebinding:
+    Requests with ``Host`` header outside KIRO_ACP_ALLOWED_HOSTS - rejected.
+    Requests with ``Origin`` header outside KIRO_ACP_CORS_ORIGINS - rejected.
+    Requests with no ``Origin`` header (curl, a TUI, a desktop app) - allowed.
+
+Environment:
+    KIRO_ACP_CORS_ORIGINS  Comma-separated list of frontend origins allowed to
+                           call the API. Default: http://localhost:5173
+    KIRO_ACP_ALLOWED_HOSTS Comma-separated list of accepted Host header names
+                           (without port). Default: localhost,127.0.0.1
+    KIRO_ACP_TOKEN         Optional. If set, every request must send the header
+                           ``Authorization: Bearer <token>``. Meant for
+                           non-browser clients or a server that is reachable
+                           beyond this machine. The browser's EventSource
+                           cannot send this header.
+"""
+
+from __future__ import annotations
+
+import hmac
+import logging
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import (
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response
+)
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from pydantic import BaseModel
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .acp import AcpError
+from .sessions import (
+    PermissionNotFound,
+    Session,
+    SessionBusy,
+    SessionManager,
+    SessionNotFound,
+    SessionSummary,
+)
+
+log = logging.getLogger(__name__)
+
+
+class CreateSessionBody(BaseModel):
+    cwd: str | None = None
+
+
+class PromptBody(BaseModel):
+    text: str
+
+
+class PermissionBody(BaseModel):
+    optionId: str | None = None  # null cancels the request
+
+
+class SessionOut(BaseModel):
+    id: str
+    cwd: str
+    title: str | None = None  # Kiro sets this after the first prompt.
+    updatedAt: str | None = None
+
+    @classmethod
+    def of(cls, session: Session) -> SessionOut:
+        return cls(id=session.id, cwd=session.cwd)
+
+    @classmethod
+    def of_summary(cls, summary: SessionSummary) -> SessionOut:
+        return cls(
+            id=summary.id,
+            cwd=summary.cwd,
+            title=summary.title,
+            updatedAt=summary.updated_at,
+        )
+
+
+def require_trusted_origin(request: Request) -> None:
+    """Reject browser requests that come from a page other than our frontend.
+
+    Browsers put the page's address in the ``Origin`` header and page
+    JavaScript cannot change it. Programs that are not browsers send no
+    ``Origin``, so those requests pass.
+    """
+    origin = request.headers.get("origin")
+    if origin is not None and origin not in request.app.state.allowed_origins:
+        raise HTTPException(status_code=403, detail="origin not allowed")
+
+
+def require_token(
+    request: Request,
+    authorization: str | None = Header(default=None)
+) -> None:
+    expected = request.app.state.token
+    if not expected:
+        return
+
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="invalid or missing token")
+
+
+def _env_list(name: str, default: str) -> list[str]:
+    values = os.environ.get(name, default).split(",")
+    return [value.strip() for value in values if value.strip()]
+
+
+def get_manager(request: Request) -> SessionManager:
+    return request.app.state.manager
+
+
+def get_session(
+    session_id: str,
+    manager: SessionManager = Depends(get_manager)
+) -> Session:
+    return manager.get_session(session_id)
+
+
+def create_app(manager: SessionManager | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.manager = manager or SessionManager()
+        await app.state.manager.start()
+
+        try:
+            yield
+        finally:
+            await app.state.manager.close()
+
+    app = FastAPI(
+        title="kiro-acp",
+        lifespan=lifespan,
+        dependencies=[Depends(require_trusted_origin), Depends(require_token)],
+    )
+    app.state.token = os.environ.get("KIRO_ACP_TOKEN")
+    app.state.allowed_origins = _env_list(
+        "KIRO_ACP_CORS_ORIGINS",
+        "http://localhost:5173"
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=app.state.allowed_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=_env_list(
+            "KIRO_ACP_ALLOWED_HOSTS",
+            "localhost,127.0.0.1"
+        ),
+    )
+
+    @app.exception_handler(SessionNotFound)
+    @app.exception_handler(PermissionNotFound)
+    async def not_found(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"detail": f"not found: {exc}"}, status_code=404)
+
+    @app.exception_handler(AcpError)
+    async def agent_error(request: Request, exc: AcpError) -> JSONResponse:
+        # Kiro rejected the request. 502: the failure is in the service
+        # behind this server, not in the client's request.
+        return JSONResponse(
+            {"detail": f"kiro: {exc.message}"},
+            status_code=502
+        )
+
+    @app.exception_handler(SessionBusy)
+    async def busy(request: Request, exc: SessionBusy) -> JSONResponse:
+        return JSONResponse(
+            {"detail": "a turn is already running"},
+            status_code=409
+        )
+
+    @app.post("/sessions", status_code=201)
+    async def create_session(
+        body: CreateSessionBody,
+        manager: SessionManager = Depends(get_manager)
+    ) -> SessionOut:
+
+        cwd = (
+            str(Path(body.cwd).expanduser().resolve())
+            if body.cwd
+            else os.getcwd()
+        )
+        if not Path(cwd).is_dir():
+            raise HTTPException(
+                status_code=400,
+                detail=f"not a directory: {cwd}"
+            )
+
+        return SessionOut.of(await manager.create_session(cwd))
+
+    @app.get("/sessions")
+    async def list_sessions(
+        manager: SessionManager = Depends(get_manager)
+    ) -> list[SessionOut]:
+        summaries = await manager.list_sessions()
+        return [SessionOut.of_summary(s) for s in summaries]
+
+    @app.post("/sessions/{session_id}/open", status_code=204)
+    async def open_session(
+        session_id: str,
+        manager: SessionManager = Depends(get_manager)
+    ) -> Response:
+        await manager.open_session(session_id)
+        return Response(status_code=204)
+
+    @app.post("/sessions/{session_id}/prompt", status_code=202)
+    async def send_prompt(
+        session_id: str,
+        body: PromptBody,
+        manager: SessionManager = Depends(get_manager)
+    ) -> None:
+        manager.send_prompt(session_id, body.text)
+
+    @app.post("/sessions/{session_id}/cancel", status_code=204)
+    async def cancel(
+        session_id: str,
+        manager: SessionManager = Depends(get_manager)
+    ) -> Response:
+        await manager.cancel(session_id)
+        return Response(status_code=204)
+
+    @app.get(
+        "/sessions/{session_id}/events",
+        response_class=EventSourceResponse
+    )
+    async def events(
+        # The session is looked up in a dependency, because an error raised
+        # inside this generator would come after the 200 status was already
+        # sent.
+        session: Session = Depends(get_session),
+        after: int | None = Query(default=None, ge=0),
+        last_event_id: str | None = Header(default=None),
+    ) -> AsyncIterator[ServerSentEvent]:
+
+        if after is None:
+            after = (
+                int(last_event_id)
+                if last_event_id and last_event_id.isdigit()
+                else 0
+            )
+
+        async for event in session.subscribe(after):
+            yield ServerSentEvent(
+                id=str(event.id),
+                data={"id": event.id, "type": event.type, "data": event.data},
+            )
+
+    @app.post("/permissions/{permission_id}", status_code=204)
+    async def resolve_permission(
+        permission_id: str,
+        body: PermissionBody,
+        manager: SessionManager = Depends(get_manager),
+    ) -> Response:
+        manager.resolve_permission(permission_id, body.optionId)
+        return Response(status_code=204)
+
+    return app
+
+
+app = create_app()

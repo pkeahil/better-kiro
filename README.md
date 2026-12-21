@@ -1,0 +1,102 @@
+# Better Kiro
+
+A web interface for [Kiro CLI](https://kiro.dev/docs/cli/). A small Python server runs `kiro-cli acp` and talks to it over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). A SolidJS app in the browser shows the conversation and lets you answer the agent's permission requests.
+
+Everything runs on your machine, with your own Kiro login.
+
+## Features
+
+**Approve tool calls from the browser.** When the agent wants to run a command, the request appears above the message box with the options Kiro offers.
+
+![A permission prompt asking to run a shell command](docs/images/permission-prompt.png)
+
+**Readable shell commands.** Long commands are split over several lines at pipes, `&&`/`||` and flags, without changing what they do. Each tool call collapses to one line and expands to show the command and its output.
+
+![A tool call expanded to show a multi-line shell command](docs/images/shell-command.png)
+
+**Thinking, tool calls and replies look different.** The agent's reasoning sits in its own collapsible block, tool calls stay compact, and replies are rendered as markdown.
+
+![An expanded thinking block](docs/images/thinking.png)
+
+Also:
+
+- Resume any session stored by Kiro, including ones started in Kiro CLI. Its history is replayed into the chat.
+- Replies stream in as they are written. The view only follows new text if you are already at the bottom.
+- Light and dark themes follow your OS setting.
+- The sidebar can be resized by dragging.
+
+## Requirements
+
+- [Kiro CLI](https://kiro.dev/docs/cli/) with the V3 agent engine, signed in (`kiro-cli login`)
+- Python 3.13 or newer and [uv](https://docs.astral.sh/uv/)
+- Node.js 20.19+ or 22.12+
+
+## Run
+
+In one terminal, start the server on http://127.0.0.1:8000:
+
+```sh
+cd server
+uv sync
+uv run kiro-acp
+```
+
+In another, start the frontend on http://localhost:5173:
+
+```sh
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173, create a session or pick one from the sidebar, and send a message.
+
+## Configuration
+
+All settings are environment variables and all are optional.
+
+| Variable                 | Used by  | Default                 | Purpose                                                              |
+| ------------------------ | -------- | ----------------------- | -------------------------------------------------------------------- |
+| `KIRO_CLI_PATH`          | server   | `kiro-cli` on `PATH`    | Path to the `kiro-cli` binary.                                       |
+| `KIRO_ACP_HOST`          | server   | `127.0.0.1`             | Address the server listens on.                                       |
+| `KIRO_ACP_PORT`          | server   | `8000`                  | Port the server listens on.                                          |
+| `KIRO_ACP_CORS_ORIGINS`  | server   | `http://localhost:5173` | Comma-separated frontend origins allowed to call the API.            |
+| `KIRO_ACP_ALLOWED_HOSTS` | server   | `localhost,127.0.0.1`   | Comma-separated `Host` header values the server accepts.             |
+| `KIRO_ACP_TOKEN`         | server   | not set                 | If set, every request must send `Authorization: Bearer <token>`.    |
+| `VITE_API_URL`           | frontend | `http://localhost:8000` | Where the frontend finds the server.                                 |
+
+## Security
+
+The agent can read and change your files and run commands as your user. Anyone who can send requests to the server can make it do so.
+
+- The server only listens on `127.0.0.1` by default, so only programs on your machine can reach it.
+- It refuses browser requests from pages other than the frontend (`Origin` check) and requests addressed to other host names (`Host` check, which blocks DNS rebinding).
+- If you make the server reachable from other machines, set `KIRO_ACP_TOKEN` and put it behind HTTPS. The browser frontend can't send the token yet, so this is currently only useful for non-browser clients.
+
+## How it works
+
+```
+browser (SolidJS)  ──HTTP POST──▶  server (FastAPI)  ──JSON-RPC over stdio──▶  kiro-cli acp
+                   ◀────SSE─────                     ◀──────────────────────
+```
+
+The server owns the `kiro-cli acp` process. The frontend sends commands as `POST` requests and receives everything else, such as message text, tool calls and permission requests, as a server-sent event stream. Every event has an increasing id, so a browser that reconnects picks up where it left off.
+
+| Endpoint                          | Purpose                                                          |
+| --------------------------------- | ---------------------------------------------------------------- |
+| `GET /sessions`                   | List the sessions Kiro has stored, newest first.                 |
+| `POST /sessions`                  | Start a session, optionally in a given working directory.        |
+| `POST /sessions/{id}/open`        | Resume a stored session. Kiro replays its history as events.    |
+| `POST /sessions/{id}/prompt`      | Send a message.                                                  |
+| `POST /sessions/{id}/cancel`      | Stop the current turn.                                           |
+| `GET /sessions/{id}/events`       | The session's event stream (SSE).                                |
+| `POST /permissions/{id}`          | Answer a permission request.                                     |
+
+## Project layout
+
+- `server/src/kiro_acp/acp.py`: the ACP client. Starts `kiro-cli acp` and handles JSON-RPC.
+- `server/src/kiro_acp/sessions.py`: session state, the event log and pending permission requests.
+- `server/src/kiro_acp/api.py`: the HTTP API.
+- `frontend/src/`: the SolidJS app. `chat.ts` turns events into chat state, and `shellFormat.ts` lays out shell commands.
+- `docs/acp-messages.md`: real ACP messages captured from Kiro CLI, as a reference.
+- `server/prototype/`: the first command-line version, kept for reference.
