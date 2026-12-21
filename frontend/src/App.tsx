@@ -1,6 +1,7 @@
 import { createSignal, onSettled, Show } from 'solid-js'
 import { createSession, listSessions, openSession, type SessionInfo } from './api.ts'
 import ChatView from './components/ChatView.tsx'
+import NewSessionDialog from './components/NewSessionDialog.tsx'
 import SessionList from './components/SessionList.tsx'
 import SidebarResizer from './components/SidebarResizer.tsx'
 import './App.css'
@@ -20,6 +21,7 @@ export default function App() {
   const [currentId, setCurrentId] = createSignal<string | null>(null)
   const [error, setError] = createSignal<string | null>(null)
   const [sidebarWidth, setSidebarWidth] = createSignal(savedSidebarWidth())
+  const [newSessionOpen, setNewSessionOpen] = createSignal(false)
 
   const resizeSidebar = (width: number) => {
     const clamped = Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)))
@@ -56,12 +58,14 @@ export default function App() {
       setCurrentId(id)
     })
 
-  const createNewSession = (cwd: string | undefined) =>
-    run(async () => {
-      const session = await createSession(cwd)
-      setSessions((list) => [session, ...list]) // the list is newest first
-      setCurrentId(session.id)
-    })
+  // Called by the new-session dialog. Errors are thrown back to the dialog,
+  // which shows them itself, so they aren't hidden behind its backdrop.
+  const createNewSession = async (cwd: string) => {
+    const session = await createSession(cwd || undefined)
+    setSessions((list) => [session, ...list]) // the list is newest first
+    setCurrentId(session.id)
+    setNewSessionOpen(false)
+  }
 
   return (
     <div class="app" style={{ '--sidebar-width': `${sidebarWidth()}px` }}>
@@ -69,7 +73,7 @@ export default function App() {
         sessions={sessions()}
         currentId={currentId()}
         onSelect={selectSession}
-        onCreate={createNewSession}
+        onNewSession={() => setNewSessionOpen(true)}
       />
       <SidebarResizer width={sidebarWidth()} onResize={resizeSidebar} />
 
@@ -83,6 +87,11 @@ export default function App() {
           {(id) => <ChatView sessionId={id} cwd={cwdOf(id)} run={run} />}
         </Show>
       </main>
+
+      {/* Mounted only while open, so it starts fresh each time. */}
+      <Show when={newSessionOpen()}>
+        <NewSessionDialog onCreate={createNewSession} onClose={() => setNewSessionOpen(false)} />
+      </Show>
     </div>
   )
 }

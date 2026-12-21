@@ -8,11 +8,18 @@ over SSE.
     POST /sessions/{id}/cancel                            -> 204
     GET  /sessions/{id}/events          SSE, resumes from Last-Event-ID
     POST /permissions/{id}              {"optionId"|null, "reason"?} -> 204
+    GET  /directories?path=             -> {"path", "directories"}
 
 A session is ``{"id", "cwd", "title", "updatedAt"}``. ``GET /sessions`` lists
 every session Kiro has stored, newest first. A stored session must be opened
 before its other endpoints work. Opening it makes Kiro replay its history into
 the event stream. Sessions created with ``POST /sessions`` are already open.
+
+``GET /directories`` lists the folders inside a folder, so a frontend can
+offer completions when choosing a new session's working directory. Without
+``path`` it lists the server's own working directory, which is also the
+default ``cwd`` for new sessions. It returns folder names only, never file
+names or contents.
 
 Each SSE message uses the event's id as its SSE ``id``. The message body is
 JSON: ``{"id", "type", "data"}``.
@@ -36,11 +43,13 @@ Environment:
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import (
@@ -83,6 +92,22 @@ class PermissionBody(BaseModel):
     optionId: str | None = None  # null cancels the request
     # The user's reason for declining. Sent with a reject option.
     reason: str | None = Field(default=None, max_length=4000)
+
+
+class DirectoryListing(BaseModel):
+    path: str  # the listed folder, as an absolute path
+    directories: list[str]  # names of the folders inside it, sorted
+
+
+# Stops a huge folder from producing a huge response. A person picking a
+# folder types a few letters to narrow the list long before this matters.
+MAX_LISTED_DIRECTORIES = 1000
+
+
+def _list_directories(folder: Path) -> list[str]:
+    names = [entry.name for entry in os.scandir(folder) if entry.is_dir()]
+    names.sort(key=str.lower)
+    return names[:MAX_LISTED_DIRECTORIES]
 
 
 class SessionOut(BaseModel):
@@ -220,7 +245,34 @@ def create_app(manager: SessionManager | None = None) -> FastAPI:
                 detail=f"not a directory: {cwd}"
             )
 
-        return SessionOut.of(await manager.create_session(cwd))
+        session = SessionOut.of(await manager.create_session(cwd))
+        # Kiro only reports updatedAt in listings. A new session was just
+        # active, so it gets the current time.
+        session.updatedAt = datetime.now(UTC).isoformat()
+        return session
+
+    @app.get("/directories")
+    async def list_directories(path: str | None = None) -> DirectoryListing:
+        folder = Path(path).expanduser().resolve() if path else Path.cwd()
+
+        try:
+            # scandir blocks, so it runs in a thread to keep the server
+            # responsive while a slow or large folder is read.
+            names = await asyncio.to_thread(_list_directories, folder)
+
+        except (FileNotFoundError, NotADirectoryError):
+            raise HTTPException(
+                status_code=404,
+                detail=f"not a directory: {folder}"
+            ) from None
+
+        except PermissionError:
+            raise HTTPException(
+                status_code=403,
+                detail=f"permission denied: {folder}"
+            ) from None
+
+        return DirectoryListing(path=str(folder), directories=names)
 
     @app.get("/sessions")
     async def list_sessions(

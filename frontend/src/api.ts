@@ -42,6 +42,16 @@ const post = (path: string, body?: unknown) =>
 
 export const listSessions = () => request<SessionInfo[]>('/sessions')
 
+export interface DirectoryListing {
+  path: string // the listed folder, as an absolute path
+  directories: string[] // names of the folders inside it
+}
+
+// Lists the folders inside `path`. Without a path, lists the server's working
+// directory, which is the default for new sessions.
+export const listDirectories = (path?: string) =>
+  request<DirectoryListing>(path ? `/directories?path=${encodeURIComponent(path)}` : '/directories')
+
 export const createSession = (cwd?: string) =>
   request<SessionInfo>('/sessions', { method: 'POST', body: JSON.stringify({ cwd }) })
 
