@@ -778,6 +778,69 @@ textarea {
   border-color: var(--color-accent);
 }
 
+/* Sits after the agent's options. Dashed, because it opens a text box
+   instead of answering straight away. */
+.permission-reason-button {
+  padding: 0.35rem 0.8rem;
+  background: none;
+  color: var(--color-text);
+  border: 1px dashed var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.permission-reason-button:hover {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.permission-reason-form {
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.permission-reason-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4rem 0.6rem;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.permission-reason-input:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+.permission-reason-send-button {
+  padding: 0.35rem 0.9rem;
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.permission-reason-send-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.permission-reason-back-button {
+  padding: 0.35rem 0.8rem;
+  background: none;
+  color: var(--color-text-muted);
+  border: none;
+  cursor: pointer;
+}
+
+.permission-reason-back-button:hover {
+  color: var(--color-text);
+}
+
 .permission-cancel-button {
   padding: 0.35rem 0.8rem;
   background: none;

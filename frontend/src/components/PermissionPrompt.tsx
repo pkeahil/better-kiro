@@ -1,27 +1,83 @@
-import { For } from 'solid-js'
+import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { PermissionRequest } from '../chat.ts'
 
 interface Props {
   request: PermissionRequest
-  // optionId is null when the user cancels.
-  onResolve: (optionId: string | null) => void
+  // optionId is null when the user cancels. reason is set when the user
+  // declines with "Deny with reason…".
+  onResolve: (optionId: string | null, reason?: string) => void
 }
 
 // Asks the user to approve or reject a tool call.
+//
+// The buttons are the options the agent offered, plus "Deny with reason…".
+// That one is not a new option: it sends the agent's own one-time reject
+// option together with the user's text, which Kiro passes on to the agent.
+// It is hidden if the agent offered no one-time reject option.
 export default function PermissionPrompt(props: Props) {
+  const [writingReason, setWritingReason] = createSignal(false)
+  const [reason, setReason] = createSignal('')
+
+  const rejectOption = createMemo(() => props.request.options.find((option) => option.kind === 'reject_once'))
+
+  const sendReason = () => {
+    const option = rejectOption()
+    const text = reason().trim()
+    if (option && text) props.onResolve(option.optionId, text)
+  }
+
   return (
     <div class="permission-prompt">
       <p class="permission-title">{props.request.title}</p>
-      <For each={props.request.options}>
-        {(option) => (
-          <button class="permission-option-button" onClick={() => props.onResolve(option.optionId)}>
-            {option.name}
+
+      <Show
+        when={writingReason()}
+        fallback={
+          <>
+            <For each={props.request.options}>
+              {(option) => (
+                <button class="permission-option-button" onClick={() => props.onResolve(option.optionId)}>
+                  {option.name}
+                </button>
+              )}
+            </For>
+            <Show when={rejectOption()}>
+              <button class="permission-reason-button" onClick={() => setWritingReason(true)}>
+                Deny with reason…
+              </button>
+            </Show>
+            <button class="permission-cancel-button" onClick={() => props.onResolve(null)}>
+              Cancel
+            </button>
+          </>
+        }
+      >
+        <form
+          class="permission-reason-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            sendReason()
+          }}
+        >
+          <input
+            class="permission-reason-input"
+            placeholder="Why are you declining? Kiro sees this with the denial."
+            value={reason()}
+            onInput={(e) => setReason(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setWritingReason(false)
+            }}
+            // A ref runs before the element is on the page, so focus it on the next frame.
+            ref={(el) => requestAnimationFrame(() => el.focus())}
+          />
+          <button class="permission-reason-send-button" type="submit" disabled={!reason().trim()}>
+            Deny
           </button>
-        )}
-      </For>
-      <button class="permission-cancel-button" onClick={() => props.onResolve(null)}>
-        Cancel
-      </button>
+          <button class="permission-reason-back-button" type="button" onClick={() => setWritingReason(false)}>
+            Back
+          </button>
+        </form>
+      </Show>
     </div>
   )
 }

@@ -6,7 +6,7 @@ Everything runs on your machine, with your own Kiro login.
 
 ## Features
 
-**Approve tool calls from the browser.** When the agent wants to run a command, the request appears above the message box with the options Kiro offers.
+**Approve tool calls from the browser.** When the agent wants to run a command, the request appears above the message box with the options Kiro offers. "Deny with reason…" declines and tells the agent why, as Kiro CLI does.
 
 ![A permission prompt asking to run a shell command](docs/images/permission-prompt.png)
 
@@ -90,7 +90,7 @@ The server owns the `kiro-cli acp` process. The frontend sends commands as `POST
 | `POST /sessions/{id}/prompt`      | Send a message.                                                  |
 | `POST /sessions/{id}/cancel`      | Stop the current turn.                                           |
 | `GET /sessions/{id}/events`       | The session's event stream (SSE).                                |
-| `POST /permissions/{id}`          | Answer a permission request.                                     |
+| `POST /permissions/{id}`          | Answer a permission request, optionally with a reason to decline. |
 
 ## Project layout
 

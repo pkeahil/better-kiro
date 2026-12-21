@@ -56,9 +56,10 @@ export const sendPrompt = (sessionId: string, text: string) =>
 export const cancelTurn = (sessionId: string) =>
   post(`/sessions/${encodeURIComponent(sessionId)}/cancel`)
 
-// Pass optionId = null to cancel the permission request.
-export const resolvePermission = (permissionId: string, optionId: string | null) =>
-  post(`/permissions/${encodeURIComponent(permissionId)}`, { optionId })
+// Pass optionId = null to cancel the permission request. reason is the user's
+// explanation when declining; Kiro passes it on to the agent.
+export const resolvePermission = (permissionId: string, optionId: string | null, reason?: string) =>
+  post(`/permissions/${encodeURIComponent(permissionId)}`, { optionId, reason })
 
 interface EventHandlers {
   onEvent: (event: ServerEvent) => void

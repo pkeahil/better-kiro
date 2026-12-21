@@ -12,7 +12,7 @@ Event types (``Event.type``):
 * ``turn_start``           {}
 * ``update``               the raw ACP ``session/update`` params["update"]
 * ``permission_request``   {"permissionId", "toolCall", "options"}
-* ``permission_resolved``  {"permissionId", "outcome"}
+* ``permission_resolved``  {"permissionId", "outcome", "reason"}
 * ``turn_end``             {"stopReason"}
 * ``error``                {"code", "message"}
 
@@ -70,10 +70,16 @@ class SessionSummary:
     updated_at: str | None  # ISO 8601 timestamp
 
 
+@dataclass(frozen=True)
+class PermissionAnswer:
+    outcome: JSON  # the ACP outcome, e.g. {"outcome": "selected", ...}
+    reason: str | None = None  # the user's reason for declining, if any
+
+
 @dataclass
 class PendingPermission:
     session_id: str
-    future: asyncio.Future[JSON]
+    future: asyncio.Future[PermissionAnswer]
 
 
 @dataclass
@@ -263,12 +269,17 @@ class SessionManager:
     def resolve_permission(
         self,
         permission_id: str,
-        option_id: str | None
+        option_id: str | None,
+        reason: str | None = None
     ) -> None:
         """Answer a pending permission request.
 
         ``option_id`` is one of the option ids from the ``permission_request``
         event. Pass None to cancel the request instead.
+
+        ``reason`` is the user's explanation when declining. Kiro passes it to
+        the agent with the decline ("The user rejected this tool call:
+        <reason>"). It is meant for a reject option; empty text is ignored.
         """
         try:
             pending = self._permissions[permission_id]
@@ -281,7 +292,9 @@ class SessionManager:
             outcome = {"outcome": "selected", "optionId": option_id}
 
         if not pending.future.done():
-            pending.future.set_result(outcome)
+            pending.future.set_result(
+                PermissionAnswer(outcome, (reason or "").strip() or None)
+            )
 
     # ---- turns -----------------------------------------------------------
 
@@ -325,10 +338,10 @@ class SessionManager:
     async def _ask_permission(self, params: JSON) -> JSON:
         session = self._sessions.get(params.get("sessionId", ""))
         if session is None:
-            return CANCELLED
+            return {"outcome": CANCELLED}
 
         permission_id = uuid.uuid4().hex
-        future: asyncio.Future[JSON] = (
+        future: asyncio.Future[PermissionAnswer] = (
             asyncio
             .get_running_loop()
             .create_future()
@@ -344,17 +357,26 @@ class SessionManager:
         })
 
         try:
-            outcome = await future
+            answer = await future
         finally:
             del self._permissions[permission_id]
 
         session.emit("permission_resolved", {
             "permissionId": permission_id,
-            "outcome": outcome
+            "outcome": answer.outcome,
+            "reason": answer.reason,
         })
-        return {"outcome": outcome}
+
+        reply: JSON = {"outcome": answer.outcome}
+        if answer.reason:
+            # Not in Kiro's docs, but it is what Kiro CLI sends: the agent then
+            # gets "The user rejected this tool call: <reason>". The documented
+            # alternative, _session/steer, arrives as a separate message that
+            # isn't tied to the declined call.
+            reply["_meta"] = {"kiro": {"rejectionReason": answer.reason}}
+        return reply
 
     def _cancel_permissions(self, session_id: str) -> None:
         for pending in self._permissions.values():
             if pending.session_id == session_id and not pending.future.done():
-                pending.future.set_result(CANCELLED)
+                pending.future.set_result(PermissionAnswer(CANCELLED))

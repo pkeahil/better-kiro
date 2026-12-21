@@ -7,7 +7,7 @@ over SSE.
     POST /sessions/{id}/prompt          {"text"}          -> 202
     POST /sessions/{id}/cancel                            -> 204
     GET  /sessions/{id}/events          SSE, resumes from Last-Event-ID
-    POST /permissions/{id}              {"optionId"|null} -> 204
+    POST /permissions/{id}              {"optionId"|null, "reason"?} -> 204
 
 A session is ``{"id", "cwd", "title", "updatedAt"}``. ``GET /sessions`` lists
 every session Kiro has stored, newest first. A stored session must be opened
@@ -55,7 +55,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .acp import AcpError
@@ -81,6 +81,8 @@ class PromptBody(BaseModel):
 
 class PermissionBody(BaseModel):
     optionId: str | None = None  # null cancels the request
+    # The user's reason for declining. Sent with a reject option.
+    reason: str | None = Field(default=None, max_length=4000)
 
 
 class SessionOut(BaseModel):
@@ -283,7 +285,7 @@ def create_app(manager: SessionManager | None = None) -> FastAPI:
         body: PermissionBody,
         manager: SessionManager = Depends(get_manager),
     ) -> Response:
-        manager.resolve_permission(permission_id, body.optionId)
+        manager.resolve_permission(permission_id, body.optionId, body.reason)
         return Response(status_code=204)
 
     return app

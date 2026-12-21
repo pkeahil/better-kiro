@@ -68,11 +68,15 @@ export default function ChatView(props: Props) {
         <For each={chat.items}>{(item) => <ChatItem item={item} />}</For>
       </div>
 
-      <Show when={chat.permissions[0]}>
+      {/* keyed: each request gets a fresh prompt, so a half-written reason
+          doesn't carry over to the next request. */}
+      <Show when={chat.permissions[0]} keyed>
         {(request) => (
           <PermissionPrompt
-            request={request()}
-            onResolve={(optionId) => props.run(() => resolvePermission(request().permissionId, optionId))}
+            request={request}
+            onResolve={(optionId, reason) =>
+              props.run(() => resolvePermission(request.permissionId, optionId, reason))
+            }
           />
         )}
       </Show>
