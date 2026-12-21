@@ -11,6 +11,8 @@ interface Props {
   cwd: string | undefined
   // Runs an API call and shows its error, if any. Resolves to true on success.
   run: (action: () => Promise<void>) => Promise<boolean>
+  // Removes this session from the main view. It stays open on the server.
+  onClose: () => void
 }
 
 // One open session: connects to its event stream and shows the conversation.
@@ -62,6 +64,7 @@ export default function ChatView(props: Props) {
         busy={chat.busy}
         cwd={props.cwd}
         onStop={() => props.run(() => cancelTurn(props.sessionId))}
+        onClose={props.onClose}
       />
 
       <div class="chat-messages" ref={(el) => (messagesEl = el)} onScroll={onScroll}>

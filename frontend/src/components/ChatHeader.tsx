@@ -1,14 +1,17 @@
 import { Show } from 'solid-js'
+import { CloseIcon } from './icons.tsx'
 
 interface Props {
   connected: boolean
   busy: boolean
   cwd: string | undefined // the session's working directory
   onStop: () => void
+  onClose: () => void
 }
 
-// The bar above the messages: connection status, the session's directory,
-// and a Stop button while the agent works.
+// The bar above the messages: connection status and the session's directory
+// on the left; a Stop button while the agent works, and a close button, on
+// the right.
 export default function ChatHeader(props: Props) {
   return (
     <header class="chat-header">
@@ -20,12 +23,23 @@ export default function ChatHeader(props: Props) {
           {props.cwd}
         </span>
       </Show>
-      <Show when={props.busy}>
-        <span class="busy-label">Working…</span>
-        <button class="stop-button" onClick={() => props.onStop()}>
-          Stop
+
+      <span class="chat-header-actions">
+        <Show when={props.busy}>
+          <span class="busy-label">Working…</span>
+          <button class="stop-button" onClick={() => props.onStop()}>
+            Stop
+          </button>
+        </Show>
+        <button
+          class="chat-header-close-button"
+          aria-label="Close session"
+          title="Close (the session stays in the sidebar, and keeps running if it's working)"
+          onClick={() => props.onClose()}
+        >
+          <CloseIcon />
         </button>
-      </Show>
+      </span>
     </header>
   )
 }

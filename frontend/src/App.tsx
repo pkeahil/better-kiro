@@ -122,7 +122,7 @@ export default function App() {
 
         {/* keyed: switching sessions mounts a fresh ChatView with empty state. */}
         <Show when={currentId()} keyed fallback={<p class="empty-state">Create or select a session.</p>}>
-          {(id) => <ChatView sessionId={id} cwd={cwdOf(id)} run={run} />}
+          {(id) => <ChatView sessionId={id} cwd={cwdOf(id)} run={run} onClose={() => setCurrentId(null)} />}
         </Show>
       </main>
 
