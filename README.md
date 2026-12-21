@@ -21,6 +21,8 @@ Everything runs on your machine, with your own Kiro login.
 Also:
 
 - Resume any session stored by Kiro, including ones started in Kiro CLI. Its history is replayed into the chat.
+- Sessions are grouped by folder. Each folder can start a new session or open one of its older sessions, and folders and sessions can be hidden from the sidebar without deleting anything from Kiro. The view is stored in `~/.config/better-kiro/workspace.json` (or under `$XDG_CONFIG_HOME`), so every frontend shows the same folders.
+- New sessions are started from a dialog with folder completion for the working directory.
 - Replies stream in as they are written. The view only follows new text if you are already at the bottom.
 - Light and dark themes follow your OS setting.
 - The sidebar can be resized by dragging.
@@ -91,11 +93,16 @@ The server owns the `kiro-cli acp` process. The frontend sends commands as `POST
 | `POST /sessions/{id}/cancel`      | Stop the current turn.                                           |
 | `GET /sessions/{id}/events`       | The session's event stream (SSE).                                |
 | `POST /permissions/{id}`          | Answer a permission request, optionally with a reason to decline. |
+| `GET /directories?path=`          | List the folders inside a folder, for picking a working directory. |
+| `GET /workspace`                  | The sidebar's folders and hidden sessions.                      |
+| `POST`/`DELETE /workspace/folders` | Add or remove a folder from the sidebar.                       |
+| `PUT`/`DELETE /workspace/hidden-sessions/{id}` | Hide a session from the sidebar, or show it again. |
 
 ## Project layout
 
 - `server/src/kiro_acp/acp.py`: the ACP client. Starts `kiro-cli acp` and handles JSON-RPC.
 - `server/src/kiro_acp/sessions.py`: session state, the event log and pending permission requests.
+- `server/src/kiro_acp/workspace.py`: the sidebar's folders and hidden sessions, stored in a JSON file.
 - `server/src/kiro_acp/api.py`: the HTTP API.
 - `frontend/src/`: the SolidJS app. `chat.ts` turns events into chat state, and `shellFormat.ts` lays out shell commands.
 - `docs/acp-messages.md`: real ACP messages captured from Kiro CLI, as a reference.

@@ -9,6 +9,11 @@ over SSE.
     GET  /sessions/{id}/events          SSE, resumes from Last-Event-ID
     POST /permissions/{id}              {"optionId"|null, "reason"?} -> 204
     GET  /directories?path=             -> {"path", "directories"}
+    GET    /workspace                                     -> workspace
+    POST   /workspace/folders           {"path"}          -> workspace
+    DELETE /workspace/folders?path=                       -> workspace
+    PUT    /workspace/hidden-sessions/{id}                -> workspace
+    DELETE /workspace/hidden-sessions/{id}                -> workspace
 
 A session is ``{"id", "cwd", "title", "updatedAt"}``. ``GET /sessions`` lists
 every session Kiro has stored, newest first. A stored session must be opened
@@ -20,6 +25,12 @@ offer completions when choosing a new session's working directory. Without
 ``path`` it lists the server's own working directory, which is also the
 default ``cwd`` for new sessions. It returns folder names only, never file
 names or contents.
+
+A workspace is ``{"folders", "hiddenSessions"}``: which folders the sidebar
+shows and which sessions are hidden from it. It is stored by this server in
+``~/.config/better-kiro/workspace.json`` (see workspace.py). On first use it
+is filled with the folders of the sessions Kiro already has. Creating or
+opening a session adds its folder, and opening a session un-hides it.
 
 Each SSE message uses the event's id as its SSE ``id``. The message body is
 JSON: ``{"id", "type", "data"}``.
@@ -68,6 +79,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .acp import AcpError
+from .workspace import Workspace, WorkspaceStore, normalize_folder
 from .sessions import (
     PermissionNotFound,
     Session,
@@ -116,18 +128,36 @@ class SessionOut(BaseModel):
     title: str | None = None  # Kiro sets this after the first prompt.
     updatedAt: str | None = None
 
+    # cwd is normalized the same way as workspace folders, so a frontend can
+    # match a session to its folder by comparing the two strings.
     @classmethod
     def of(cls, session: Session) -> SessionOut:
-        return cls(id=session.id, cwd=session.cwd)
+        return cls(id=session.id, cwd=normalize_folder(session.cwd))
 
     @classmethod
     def of_summary(cls, summary: SessionSummary) -> SessionOut:
         return cls(
             id=summary.id,
-            cwd=summary.cwd,
+            cwd=normalize_folder(summary.cwd),
             title=summary.title,
             updatedAt=summary.updated_at,
         )
+
+
+class WorkspaceOut(BaseModel):
+    folders: list[str]
+    hiddenSessions: list[str]
+
+    @classmethod
+    def of(cls, workspace: Workspace) -> WorkspaceOut:
+        return cls(
+            folders=workspace.folders,
+            hiddenSessions=workspace.hidden_sessions
+        )
+
+
+class FolderBody(BaseModel):
+    path: str
 
 
 def require_trusted_origin(request: Request) -> None:
@@ -164,6 +194,21 @@ def get_manager(request: Request) -> SessionManager:
     return request.app.state.manager
 
 
+async def get_workspace(
+    request: Request,
+    manager: SessionManager = Depends(get_manager)
+) -> WorkspaceStore:
+    """The workspace store, created on first use with the folders of the
+    sessions Kiro already has, most recently active first."""
+    store: WorkspaceStore = request.app.state.workspace
+    if not store.exists:
+        summaries = await manager.list_sessions()
+        await store.seed(dict.fromkeys(
+            normalize_folder(summary.cwd) for summary in summaries
+        ))
+    return store
+
+
 def get_session(
     session_id: str,
     manager: SessionManager = Depends(get_manager)
@@ -171,7 +216,10 @@ def get_session(
     return manager.get_session(session_id)
 
 
-def create_app(manager: SessionManager | None = None) -> FastAPI:
+def create_app(
+    manager: SessionManager | None = None,
+    workspace: WorkspaceStore | None = None
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.manager = manager or SessionManager()
@@ -188,6 +236,7 @@ def create_app(manager: SessionManager | None = None) -> FastAPI:
         dependencies=[Depends(require_trusted_origin), Depends(require_token)],
     )
     app.state.token = os.environ.get("KIRO_ACP_TOKEN")
+    app.state.workspace = workspace or WorkspaceStore()
     app.state.allowed_origins = _env_list(
         "KIRO_ACP_CORS_ORIGINS",
         "http://localhost:5173"
@@ -231,14 +280,11 @@ def create_app(manager: SessionManager | None = None) -> FastAPI:
     @app.post("/sessions", status_code=201)
     async def create_session(
         body: CreateSessionBody,
-        manager: SessionManager = Depends(get_manager)
+        manager: SessionManager = Depends(get_manager),
+        store: WorkspaceStore = Depends(get_workspace)
     ) -> SessionOut:
 
-        cwd = (
-            str(Path(body.cwd).expanduser().resolve())
-            if body.cwd
-            else os.getcwd()
-        )
+        cwd = normalize_folder(body.cwd) if body.cwd else os.getcwd()
         if not Path(cwd).is_dir():
             raise HTTPException(
                 status_code=400,
@@ -246,6 +292,7 @@ def create_app(manager: SessionManager | None = None) -> FastAPI:
             )
 
         session = SessionOut.of(await manager.create_session(cwd))
+        await store.add_folder(cwd)
         # Kiro only reports updatedAt in listings. A new session was just
         # active, so it gets the current time.
         session.updatedAt = datetime.now(UTC).isoformat()
@@ -253,7 +300,7 @@ def create_app(manager: SessionManager | None = None) -> FastAPI:
 
     @app.get("/directories")
     async def list_directories(path: str | None = None) -> DirectoryListing:
-        folder = Path(path).expanduser().resolve() if path else Path.cwd()
+        folder = Path(normalize_folder(path) if path else os.getcwd())
 
         try:
             # scandir blocks, so it runs in a thread to keep the server
@@ -284,10 +331,56 @@ def create_app(manager: SessionManager | None = None) -> FastAPI:
     @app.post("/sessions/{session_id}/open", status_code=204)
     async def open_session(
         session_id: str,
-        manager: SessionManager = Depends(get_manager)
+        manager: SessionManager = Depends(get_manager),
+        store: WorkspaceStore = Depends(get_workspace)
     ) -> Response:
-        await manager.open_session(session_id)
+        session = await manager.open_session(session_id)
+        # Opening a session means the user wants it in view.
+        await store.show_session(session_id)
+        await store.add_folder(session.cwd)
         return Response(status_code=204)
+
+    @app.get("/workspace")
+    async def get_workspace_view(
+        store: WorkspaceStore = Depends(get_workspace)
+    ) -> WorkspaceOut:
+        return WorkspaceOut.of(store.get())
+
+    @app.post("/workspace/folders")
+    async def add_folder(
+        body: FolderBody,
+        store: WorkspaceStore = Depends(get_workspace)
+    ) -> WorkspaceOut:
+        folder = normalize_folder(body.path)
+        if not Path(folder).is_dir():
+            raise HTTPException(
+                status_code=400,
+                detail=f"not a directory: {folder}"
+            )
+        return WorkspaceOut.of(await store.add_folder(folder))
+
+    @app.delete("/workspace/folders")
+    async def remove_folder(
+        path: str,
+        store: WorkspaceStore = Depends(get_workspace)
+    ) -> WorkspaceOut:
+        # Only removes the folder from view. Its sessions stay in Kiro.
+        return WorkspaceOut.of(await store.remove_folder(path))
+
+    @app.put("/workspace/hidden-sessions/{session_id}")
+    async def hide_session(
+        session_id: str,
+        store: WorkspaceStore = Depends(get_workspace)
+    ) -> WorkspaceOut:
+        # Only hides the session from view. It stays in Kiro.
+        return WorkspaceOut.of(await store.hide_session(session_id))
+
+    @app.delete("/workspace/hidden-sessions/{session_id}")
+    async def show_session(
+        session_id: str,
+        store: WorkspaceStore = Depends(get_workspace)
+    ) -> WorkspaceOut:
+        return WorkspaceOut.of(await store.show_session(session_id))
 
     @app.post("/sessions/{session_id}/prompt", status_code=202)
     async def send_prompt(

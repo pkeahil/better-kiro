@@ -26,6 +26,11 @@
 
   --color-thought: #7a4fc9;
   --color-thought-subtle: #f4effc;
+
+  /* Gray-filled buttons with dark text, such as Open… in the sidebar. */
+  --color-neutral-button: #d9dde4;
+  --color-neutral-button-hover: #c9ced7;
+  --color-neutral-button-text: #1b1d23;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -49,6 +54,12 @@
 
     --color-thought: #b39cf5;
     --color-thought-subtle: #2a2440;
+
+    /* About as bright as --color-accent, so a gray button next to an accent
+       one has the same visual weight. Hover is brighter, for feedback. */
+    --color-neutral-button: #8b909c;
+    --color-neutral-button-hover: #a3a8b4;
+    --color-neutral-button-text: #15161a;
   }
 }
 
@@ -140,39 +151,188 @@ textarea {
   font-weight: 600;
 }
 
+/* The two buttons share the same box (padding, border width, line height,
+   font weight), so they are the same height. */
+.sidebar-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
 .new-session-button {
+  flex: 1;
   padding: 0.45rem 0.8rem;
   background: var(--color-accent);
   color: var(--color-accent-text);
-  border: none;
+  border: 1px solid var(--color-accent);
   border-radius: 6px;
   font-weight: 500;
+  line-height: 1.2;
   cursor: pointer;
 }
 
 .new-session-button:hover {
   background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
 }
 
-.session-list {
+/* A gray fill reaching its edges, as bright as the New session button's
+   accent fill. With a fainter fill or only a border, the brighter button
+   next to it makes this one look smaller than it is. */
+.open-session-button {
+  padding: 0.45rem 0.8rem;
+  background: var(--color-neutral-button);
+  color: var(--color-neutral-button-text);
+  border: 1px solid var(--color-neutral-button);
+  border-radius: 6px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.open-session-button:hover {
+  background: var(--color-neutral-button-hover);
+  border-color: var(--color-neutral-button-hover);
+}
+
+.sidebar-empty {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+/* ---- Folder groups (src/components/FolderGroup.tsx) ---- */
+
+.folder-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0.75rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* Two rows: the title with the time at the right edge, then the folder.
-   When space runs out, the title and folder are cut with "…" and the time
-   stays whole. */
+.folder-group-header {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.9rem;
+  padding-right: 0.25rem;
+  border-radius: 6px;
+}
+
+.folder-group-header:hover {
+  background: var(--color-surface-hover);
+}
+
+.folder-group-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.3rem 0.4rem;
+  background: none;
+  color: var(--color-text-muted);
+  border: none;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.folder-group-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+/* Points right when collapsed, down when open. */
+.folder-group-chevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  transform: rotate(90deg);
+  transition: transform 0.15s ease;
+}
+
+.folder-group.collapsed .folder-group-chevron {
+  transform: none;
+}
+
+.folder-group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The buttons only show while the header is hovered or has keyboard focus,
+   so the folder names have the room the rest of the time. */
+.folder-group-actions {
+  display: none;
+  flex-shrink: 0;
+  gap: 0.1rem;
+}
+
+.folder-group-header:hover .folder-group-actions,
+.folder-group-header:focus-within .folder-group-actions {
+  display: flex;
+}
+
+.folder-group-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  background: none;
+  color: var(--color-text-muted);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.folder-group-action-button:hover {
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+.folder-group-action-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.folder-group-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folder-group-empty {
+  margin: 0.15rem 0 0;
+  padding: 0.3rem 0.6rem 0.3rem 1.6rem;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+/* ---- Session rows (src/components/SessionRow.tsx) ----
+   The title, with the time at the right edge. When space runs out, the title
+   is cut with "…" and the time stays whole. On hover, the hide button takes
+   the time's place. */
+
 .session-list-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 0.5rem;
-  row-gap: 0.15rem;
-  align-items: baseline;
-  padding: 0.45rem 0.6rem;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0.3rem 0.4rem 0.3rem 1.6rem;
   border-radius: 6px;
   cursor: pointer;
 }
@@ -192,19 +352,42 @@ textarea {
 }
 
 .session-list-item-time {
+  grid-row: 1;
+  grid-column: 2;
   color: var(--color-text-muted);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
-/* Spans both columns, under the title and the time. */
-.session-list-item-folder {
-  grid-column: 1 / -1;
-  overflow: hidden;
+.session-list-item-hide-button {
+  display: none;
+  grid-row: 1;
+  grid-column: 2;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  background: none;
   color: var(--color-text-muted);
-  font-size: 0.75rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.session-list-item:hover .session-list-item-hide-button,
+.session-list-item:focus-within .session-list-item-hide-button {
+  display: inline-flex;
+}
+
+.session-list-item:hover .session-list-item-time,
+.session-list-item:focus-within .session-list-item-time {
+  display: none;
+}
+
+.session-list-item-hide-button:hover {
+  background: var(--color-border);
+  color: var(--color-text);
 }
 
 /* ==========================================================================
@@ -892,10 +1075,12 @@ textarea {
 }
 
 /* ==========================================================================
-   New session dialog (src/components/NewSessionDialog.tsx)
+   Dialogs
    ========================================================================== */
 
-.new-session-dialog {
+/* ---- Shared frame (src/components/Dialog.tsx) ---- */
+
+.dialog {
   width: min(40rem, calc(100vw - 2rem));
   padding: 0;
   background: var(--color-surface);
@@ -907,21 +1092,29 @@ textarea {
   overflow: visible;
 }
 
-.new-session-dialog::backdrop {
+.dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
 
-.new-session-dialog-form {
+.dialog-content {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   padding: 1.25rem;
 }
 
-.new-session-dialog-title {
+.dialog-title {
   margin: 0 0 0.5rem;
   font-size: 1.1rem;
   font-weight: 600;
+}
+
+/* ---- New session (src/components/NewSessionDialog.tsx) ---- */
+
+.new-session-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
 }
 
 .new-session-dialog-label {
@@ -1034,4 +1227,111 @@ textarea {
 
 .path-input-suggestion.highlighted {
   background: var(--color-accent-subtle);
+}
+
+/* ---- Open session (src/components/OpenSessionDialog.tsx) ---- */
+
+.open-session-filter-input {
+  padding: 0.55rem 0.7rem;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.open-session-filter-input:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+.open-session-list {
+  max-height: min(24rem, 60vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  scrollbar-width: none; /* hidden; scrolling still works */
+  list-style: none;
+}
+
+.open-session-item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.open-session-item.highlighted {
+  background: var(--color-accent-subtle);
+}
+
+.open-session-item-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-session-item-hidden {
+  flex-shrink: 0;
+  padding: 0.05rem 0.4rem;
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 0.7rem;
+}
+
+.open-session-item-folder {
+  flex: 0 3 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-session-item-time {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-left: 0.5rem;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.open-session-empty {
+  margin: 0;
+  padding: 0.75rem 0.6rem;
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.open-session-error {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+
+.open-session-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.5rem;
+}
+
+.open-session-cancel-button {
+  padding: 0.45rem 0.9rem;
+  background: none;
+  color: var(--color-text-muted);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.open-session-cancel-button:hover {
+  color: var(--color-text);
 }

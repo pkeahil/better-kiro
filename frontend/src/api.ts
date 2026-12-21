@@ -42,6 +42,23 @@ const post = (path: string, body?: unknown) =>
 
 export const listSessions = () => request<SessionInfo[]>('/sessions')
 
+// Which folders the sidebar shows and which sessions are hidden from it.
+// Stored by the server, so every frontend sees the same view.
+export interface Workspace {
+  folders: string[]
+  hiddenSessions: string[]
+}
+
+export const getWorkspace = () => request<Workspace>('/workspace')
+
+// Only removes the folder from the sidebar. Its sessions stay in Kiro.
+export const removeFolder = (path: string) =>
+  request<Workspace>(`/workspace/folders?path=${encodeURIComponent(path)}`, { method: 'DELETE' })
+
+// Only hides the session from the sidebar. It stays in Kiro.
+export const hideSession = (sessionId: string) =>
+  request<Workspace>(`/workspace/hidden-sessions/${encodeURIComponent(sessionId)}`, { method: 'PUT' })
+
 export interface DirectoryListing {
   path: string // the listed folder, as an absolute path
   directories: string[] // names of the folders inside it
