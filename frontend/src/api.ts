@@ -20,6 +20,9 @@ export interface ServerEvent {
   data: Payload
 }
 
+// The WebSocket address of the same server, for the event stream.
+export const gatewayUrl = () => `${BASE.replace(/^http/, 'ws')}/ws?v=1`
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(BASE + path, {
     ...init,

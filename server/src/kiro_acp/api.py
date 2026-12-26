@@ -9,6 +9,7 @@ over SSE.
     GET  /sessions/{id}/events          SSE, resumes from Last-Event-ID
     POST /permissions/{id}              {"optionId"|null, "reason"?} -> 204
     GET  /directories?path=             -> {"path", "directories"}
+    WS   /ws?v=1                        events for many sessions, see gateway.py
     GET    /workspace                                     -> workspace
     POST   /workspace/folders           {"path"}          -> workspace
     DELETE /workspace/folders?path=                       -> workspace
@@ -39,6 +40,8 @@ Protection against web pages and DNS rebinding:
     Requests with ``Host`` header outside KIRO_ACP_ALLOWED_HOSTS - rejected.
     Requests with ``Origin`` header outside KIRO_ACP_CORS_ORIGINS - rejected.
     Requests with no ``Origin`` header (curl, a TUI, a desktop app) - allowed.
+    The same checks apply to the WebSocket handshake. Browsers don't apply
+    CORS to WebSockets, so without the Origin check any web page could connect.
 
 Environment:
     KIRO_ACP_CORS_ORIGINS  Comma-separated list of frontend origins allowed to
@@ -48,8 +51,9 @@ Environment:
     KIRO_ACP_TOKEN         Optional. If set, every request must send the header
                            ``Authorization: Bearer <token>``. Meant for
                            non-browser clients or a server that is reachable
-                           beyond this machine. The browser's EventSource
-                           cannot send this header.
+                           beyond this machine. A browser can't send this
+                           header on a WebSocket, so it only helps programs
+                           that aren't browsers.
 """
 
 from __future__ import annotations
@@ -62,6 +66,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NoReturn
 
 from fastapi import (
     Depends,
@@ -70,15 +75,19 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
-    Response
+    Response,
+    WebSocket,
+    WebSocketException,
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import HTTPConnection
 
 from .acp import AcpError
+from .gateway import PROTOCOL_VERSION, GatewayConnection
 from .workspace import Workspace, WorkspaceStore, normalize_folder
 from .sessions import (
     PermissionNotFound,
@@ -160,29 +169,51 @@ class FolderBody(BaseModel):
     path: str
 
 
-def require_trusted_origin(request: Request) -> None:
-    """Reject browser requests that come from a page other than our frontend.
+def origin_allowed(origin: str | None, allowed_origins: list[str]) -> bool:
+    """Whether a request may come from this page.
 
     Browsers put the page's address in the ``Origin`` header and page
     JavaScript cannot change it. Programs that are not browsers send no
     ``Origin``, so those requests pass.
     """
-    origin = request.headers.get("origin")
-    if origin is not None and origin not in request.app.state.allowed_origins:
-        raise HTTPException(status_code=403, detail="origin not allowed")
+    return origin is None or origin in allowed_origins
 
 
-def require_token(
-    request: Request,
-    authorization: str | None = Header(default=None)
-) -> None:
-    expected = request.app.state.token
+def token_valid(authorization: str | None, expected: str | None) -> bool:
+    """Whether the ``Authorization: Bearer`` header matches the token. Always
+    true when no token is configured."""
     if not expected:
-        return
+        return True
 
     supplied = (authorization or "").removeprefix("Bearer ").strip()
-    if not hmac.compare_digest(supplied, expected):
-        raise HTTPException(status_code=401, detail="invalid or missing token")
+    return hmac.compare_digest(supplied, expected)
+
+
+def _refuse(connection: HTTPConnection, status_code: int, detail: str) -> NoReturn:
+    """Turn a request away. A WebSocket handshake is refused with a 403, and
+    an ordinary request gets the given status."""
+    if connection.scope["type"] == "websocket":
+        raise WebSocketException(code=1008, reason=detail)
+    raise HTTPException(status_code=status_code, detail=detail)
+
+
+# The two checks below apply to every route, including the WebSocket, so a new
+# route can't skip them by accident. They take an HTTPConnection, which both
+# kinds of connection are, instead of a Request.
+def require_trusted_origin(connection: HTTPConnection) -> None:
+    if not origin_allowed(
+        connection.headers.get("origin"),
+        connection.app.state.allowed_origins
+    ):
+        _refuse(connection, 403, "origin not allowed")
+
+
+def require_token(connection: HTTPConnection) -> None:
+    if not token_valid(
+        connection.headers.get("authorization"),
+        connection.app.state.token
+    ):
+        _refuse(connection, 401, "invalid or missing token")
 
 
 def _env_list(name: str, default: str) -> list[str]:
@@ -276,6 +307,16 @@ def create_app(
             {"detail": "a turn is already running"},
             status_code=409
         )
+
+    @app.websocket("/ws")
+    async def gateway_socket(websocket: WebSocket) -> None:
+        # The Origin and token checks already ran, as app-wide dependencies.
+        if websocket.query_params.get("v", str(PROTOCOL_VERSION)) != str(PROTOCOL_VERSION):
+            # Closing before accepting refuses the handshake with a 403.
+            await websocket.close(code=1008)
+            return
+
+        await GatewayConnection(websocket, websocket.app.state.manager).run()
 
     @app.post("/sessions", status_code=201)
     async def create_session(

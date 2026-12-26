@@ -1,6 +1,7 @@
-import { createEffect, createSignal, createStore, For, Show } from 'solid-js'
-import { cancelTurn, openEvents, resolvePermission, sendPrompt } from '../api.ts'
-import { applyEvent, initialChatState, type ChatState } from '../chat.ts'
+import { createEffect, createSignal, For, onSettled, Show } from 'solid-js'
+import { cancelTurn, resolvePermission, sendPrompt } from '../api.ts'
+import type { ConnectionStatus } from '../gateway.ts'
+import type { SessionStream } from '../streams.ts'
 import ChatHeader from './ChatHeader.tsx'
 import ChatItem from './ChatItem.tsx'
 import Composer from './Composer.tsx'
@@ -9,17 +10,24 @@ import PermissionPrompt from './PermissionPrompt.tsx'
 interface Props {
   sessionId: string
   cwd: string | undefined
+  // The session's conversation. It is kept up to date from the server's event
+  // stream whether or not this view is showing, so this view only displays it.
+  stream: SessionStream
+  connection: ConnectionStatus
   // Runs an API call and shows its error, if any. Resolves to true on success.
   run: (action: () => Promise<void>) => Promise<boolean>
   // Removes this session from the main view. It stays open on the server.
   onClose: () => void
 }
 
-// One open session: connects to its event stream and shows the conversation.
-// App mounts a new ChatView for each session, so the state here starts fresh.
+// How long loading has to take before a "Loading…" message appears. Faster
+// loads show nothing, because a message that flashes by is worse than none.
+const SLOW_LOAD_MS = 300
+
+// One open session: shows its conversation, and sends what the user does.
+// App mounts a new ChatView each time the shown tab changes.
 export default function ChatView(props: Props) {
-  const [chat, setChat] = createStore<ChatState>(initialChatState())
-  const [connected, setConnected] = createSignal(false)
+  const [loadingIsSlow, setLoadingIsSlow] = createSignal(false)
   let messagesEl: HTMLDivElement | undefined
 
   // Whether the user is at the bottom of the messages. Updated on every scroll.
@@ -32,25 +40,32 @@ export default function ChatView(props: Props) {
     atBottom = distance < 40
   }
 
-  // Open the event stream. The returned function closes it when this view goes away.
+  // A session that hasn't finished loading its history is hidden, so the
+  // messages don't appear one at a time. Show "Loading…" only if it's slow.
+  onSettled(() => {
+    if (props.stream.ready) return
+    const timer = setTimeout(() => setLoadingIsSlow(true), SLOW_LOAD_MS)
+    return () => clearTimeout(timer)
+  })
+
+  // When the history has loaded, jump to the newest message in one step.
   createEffect(
-    () => props.sessionId,
-    (id) =>
-      openEvents(id, {
-        onEvent: (event) =>
-          setChat((draft) => {
-            applyEvent(draft, event)
-          }),
-        onConnectionChange: setConnected,
-      }),
+    () => props.stream.ready,
+    (ready) => {
+      if (ready && messagesEl) {
+        atBottom = true
+        messagesEl.scrollTop = messagesEl.scrollHeight
+      }
+    },
   )
 
   // When an item is added or the last message grows, keep the newest content
   // in view, but only if the user was already at the bottom.
   createEffect(
     () => {
-      const last = chat.items[chat.items.length - 1]
-      return [chat.items.length, last && 'text' in last ? last.text.length : 0]
+      const items = props.stream.chat.items
+      const last = items[items.length - 1]
+      return [items.length, last && 'text' in last ? last.text.length : 0]
     },
     () => {
       if (messagesEl && atBottom) messagesEl.scrollTop = messagesEl.scrollHeight
@@ -60,20 +75,28 @@ export default function ChatView(props: Props) {
   return (
     <>
       <ChatHeader
-        connected={connected()}
-        busy={chat.busy}
+        status={props.connection}
+        busy={props.stream.chat.busy}
         cwd={props.cwd}
         onStop={() => props.run(() => cancelTurn(props.sessionId))}
         onClose={props.onClose}
       />
 
-      <div class="chat-messages" ref={(el) => (messagesEl = el)} onScroll={onScroll}>
-        <For each={chat.items}>{(item) => <ChatItem item={item} />}</For>
+      <div
+        class={['chat-messages', { loading: !props.stream.ready }]}
+        ref={(el) => (messagesEl = el)}
+        onScroll={onScroll}
+      >
+        <For each={props.stream.chat.items}>{(item) => <ChatItem item={item} />}</For>
       </div>
+
+      <Show when={!props.stream.ready && loadingIsSlow()}>
+        <p class="chat-loading">Loading conversation…</p>
+      </Show>
 
       {/* keyed: each request gets a fresh prompt, so a half-written reason
           doesn't carry over to the next request. */}
-      <Show when={chat.permissions[0]} keyed>
+      <Show when={props.stream.chat.permissions[0]} keyed>
         {(request) => (
           <PermissionPrompt
             request={request}
@@ -84,7 +107,10 @@ export default function ChatView(props: Props) {
         )}
       </Show>
 
-      <Composer disabled={chat.busy} onSend={(text) => props.run(() => sendPrompt(props.sessionId, text))} />
+      <Composer
+        disabled={props.stream.chat.busy}
+        onSend={(text) => props.run(() => sendPrompt(props.sessionId, text))}
+      />
     </>
   )
 }

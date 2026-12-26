@@ -15,6 +15,10 @@ Event types (``Event.type``):
 * ``permission_resolved``  {"permissionId", "outcome", "reason"}
 * ``turn_end``             {"stopReason"}
 * ``error``                {"code", "message"}
+* ``caught_up``            {}. Not stored. A subscriber receives it once, right
+                           after the stored events it missed, and everything
+                           after it is live. Its id is that of the last stored
+                           event, so it never changes where a resume starts.
 
 Sessions are stored by Kiro, not by this server. ``list_sessions`` asks Kiro
 for them, and ``open_session`` resumes one. While a session is resumed, Kiro
@@ -87,11 +91,20 @@ class Session:
     id: str
     cwd: str
     turn: asyncio.Task[None] | None = None
+    # Identifies this copy of the session in this server's memory. Event ids
+    # start again at 1 whenever a session is loaded, so a client that kept an
+    # old copy of the events can tell from a changed epoch that they are stale.
+    epoch: str = field(default_factory=lambda: uuid.uuid4().hex)
     _events: deque[Event] = field(
         default_factory=lambda: deque(maxlen=MAX_EVENTS_PER_SESSION)
     )
     _subscribers: set[asyncio.Queue[Event]] = field(default_factory=set)
     _last_id: int = 0
+
+    @property
+    def last_id(self) -> int:
+        """Id of the newest event, or 0 if there are none yet."""
+        return self._last_id
 
     def emit(self, type: str, data: JSON) -> Event:
         self._last_id += 1
@@ -109,7 +122,9 @@ class Session:
 
         First yield the stored events whose id is greater than
         ``last_seen_id``. These are the events the subscriber missed. Then
-        yield each new event as it happens, until the caller stops iterating.
+        yield a ``caught_up`` marker, so the subscriber knows the replay is
+        over. After that, yield each new event as it happens, until the caller
+        stops iterating.
 
         Only the most recent MAX_EVENTS_PER_SESSION events are stored. If
         ``last_seen_id`` is older than the oldest stored event, the events in
@@ -122,6 +137,9 @@ class Session:
         try:
             for event in backlog:
                 yield event  # send the backlog to each subscriber (replay)
+
+            marker_id = backlog[-1].id if backlog else last_seen_id
+            yield Event(marker_id, "caught_up", {})
 
             while True:
                 yield await queue.get()  # keep open for new events
