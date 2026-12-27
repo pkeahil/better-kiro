@@ -1,29 +1,26 @@
 """Per-session state, built on top of AcpClient. This module has no HTTP code.
 
-Each session keeps a log of the events that happened in it, such as messages,
-tool calls and permission requests. Every event gets an id that increases by
-one (1, 2, 3, ...). A frontend that loses its connection can reconnect and ask
-for all events after the last event id it saw, so it misses nothing.
-Frontends that stay connected receive new events as they happen.
+Each session keeps its conversation, built from the events that happen in it:
+the messages, tool calls and permission requests, and whether the agent is
+busy. See conversation.py for what a conversation holds. Frontends don't see
+the raw events. A frontend that subscribes to a session first receives the
+whole conversation as it is, and then the changes made to it as they happen.
 
-Event types (``Event.type``):
+The events that build the conversation are of these types:
 
 * ``user_message``         {"text"}
 * ``turn_start``           {}
 * ``update``               the raw ACP ``session/update`` params["update"]
-* ``permission_request``   {"permissionId", "toolCall", "options"}
+* ``permission_request``   {"permissionId", "toolCall", "options", "toolName",
+                            "command"}
 * ``permission_resolved``  {"permissionId", "outcome", "reason"}
 * ``turn_end``             {"stopReason"}
 * ``error``                {"code", "message"}
-* ``caught_up``            {}. Not stored. A subscriber receives it once, right
-                           after the stored events it missed, and everything
-                           after it is live. Its id is that of the last stored
-                           event, so it never changes where a resume starts.
 
 Sessions are stored by Kiro, not by this server. ``list_sessions`` asks Kiro
 for them, and ``open_session`` resumes one. While a session is resumed, Kiro
-replays its history as ``update`` events, so a frontend shows an old
-conversation the same way as a live one. Replayed user messages arrive as
+replays its history as ``update`` events, which build the conversation the
+same way live events do. Replayed user messages arrive as
 ``user_message_chunk`` updates, not as ``user_message`` events.
 """
 
@@ -32,16 +29,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
 from .acp import JSON, AcpClient, AcpConnectionClosed, AcpError
+from .conversation import Conversation
 
 log = logging.getLogger(__name__)
 
-MAX_EVENTS_PER_SESSION = 10_000
 CANCELLED: JSON = {"outcome": "cancelled"}
 
 
@@ -58,10 +54,17 @@ class SessionBusy(Exception):
 
 
 @dataclass(frozen=True)
-class Event:
-    id: int
-    type: str
-    data: JSON
+class Snapshot:
+    """The whole conversation, as it is now."""
+
+    json: str  # JSON text, made when the snapshot was taken so it can't change
+
+
+@dataclass(frozen=True)
+class Changes:
+    """What changed in the conversation. See conversation.py for the kinds."""
+
+    changes: list[JSON]
 
 
 @dataclass(frozen=True)
@@ -91,58 +94,41 @@ class Session:
     id: str
     cwd: str
     turn: asyncio.Task[None] | None = None
-    # Identifies this copy of the session in this server's memory. Event ids
-    # start again at 1 whenever a session is loaded, so a client that kept an
-    # old copy of the events can tell from a changed epoch that they are stale.
-    epoch: str = field(default_factory=lambda: uuid.uuid4().hex)
-    _events: deque[Event] = field(
-        default_factory=lambda: deque(maxlen=MAX_EVENTS_PER_SESSION)
-    )
-    _subscribers: set[asyncio.Queue[Event]] = field(default_factory=set)
-    _last_id: int = 0
+    conversation: Conversation = field(default_factory=Conversation)
+    _subscribers: set[asyncio.Queue[Changes]] = field(default_factory=set)
 
-    @property
-    def last_id(self) -> int:
-        """Id of the newest event, or 0 if there are none yet."""
-        return self._last_id
+    def apply(self, event_type: str, data: JSON) -> None:
+        """Add an event to the conversation, and tell the subscribers what
+        changed."""
+        changes = self.conversation.apply(event_type, data)
+        if not changes:
+            return
 
-    def emit(self, type: str, data: JSON) -> Event:
-        self._last_id += 1
-
-        event = Event(self._last_id, type, data)
-        self._events.append(event)
-
+        message = Changes(changes)
         for queue in self._subscribers:
-            queue.put_nowait(event)
+            queue.put_nowait(message)
 
-        return event
+    async def subscribe(self) -> AsyncIterator[Snapshot | Changes]:
+        """Follow this session, for one subscriber.
 
-    async def subscribe(self, last_seen_id: int = 0) -> AsyncIterator[Event]:
-        """Stream this session's events to one subscriber.
+        First yield a ``Snapshot`` of the whole conversation. Then yield
+        ``Changes`` as they happen, until the caller stops iterating.
 
-        First yield the stored events whose id is greater than
-        ``last_seen_id``. These are the events the subscriber missed. Then
-        yield a ``caught_up`` marker, so the subscriber knows the replay is
-        over. After that, yield each new event as it happens, until the caller
-        stops iterating.
-
-        Only the most recent MAX_EVENTS_PER_SESSION events are stored. If
-        ``last_seen_id`` is older than the oldest stored event, the events in
-        between are lost and the stream starts at the oldest stored event.
+        A subscriber that connects later, or again after losing its
+        connection, simply gets a new snapshot, so nothing needs to be
+        remembered between connections.
         """
-        backlog = [event for event in self._events if event.id > last_seen_id]
-        queue: asyncio.Queue[Event] = asyncio.Queue()
+        # Nothing awaits between registering the queue and taking the
+        # snapshot, so no change can fall between them: any change made after
+        # the snapshot is in the queue.
+        queue: asyncio.Queue[Changes] = asyncio.Queue()
         self._subscribers.add(queue)
 
         try:
-            for event in backlog:
-                yield event  # send the backlog to each subscriber (replay)
-
-            marker_id = backlog[-1].id if backlog else last_seen_id
-            yield Event(marker_id, "caught_up", {})
+            yield Snapshot(self.conversation.to_json())
 
             while True:
-                yield await queue.get()  # keep open for new events
+                yield await queue.get()
         finally:
             self._subscribers.discard(queue)
 
@@ -257,17 +243,22 @@ class SessionManager:
 
         return session
 
-    def send_prompt(self, session_id: str, text: str) -> None:
+    async def send_prompt(self, session_id: str, text: str) -> None:
         """Send a prompt to the agent without waiting for the reply.
 
         The reply, tool calls and the end of the turn arrive later as events.
         Raises SessionBusy if the previous prompt has not finished.
+
+        If the session is still loading its history from Kiro, this waits for
+        that to finish first. A prompt sent in the middle of the replay would
+        mix the new messages into the old ones. A session that isn't loaded at
+        all, for example after the server restarted, is loaded first.
         """
-        session = self.get_session(session_id)
+        session = await self.open_session(session_id)
         if session.turn and not session.turn.done():
             raise SessionBusy(session_id)
 
-        session.emit("user_message", {"text": text})
+        session.apply("user_message", {"text": text})
         session.turn = asyncio.create_task(
             self._run_turn(session, text),
             name=f"turn-{session.id}"
@@ -317,20 +308,20 @@ class SessionManager:
     # ---- turns -----------------------------------------------------------
 
     async def _run_turn(self, session: Session, text: str) -> None:
-        session.emit("turn_start", {})
+        session.apply("turn_start", {})
 
         try:
             result = await self._client.prompt(
                 session.id,
                 [{"type": "text", "text": text}]
             )
-            session.emit("turn_end", {"stopReason": result["stopReason"]})
+            session.apply("turn_end", {"stopReason": result["stopReason"]})
 
         except AcpError as exc:
-            session.emit("error", {"code": exc.code, "message": exc.message})
+            session.apply("error", {"code": exc.code, "message": exc.message})
 
         except AcpConnectionClosed as exc:
-            session.emit("error", {"code": -1, "message": str(exc)})
+            session.apply("error", {"code": -1, "message": str(exc)})
 
     # ---- messages from the agent -----------------------------------------
 
@@ -345,7 +336,7 @@ class SessionManager:
             log.debug("update for unknown session %s", params.get("sessionId"))
             return
 
-        session.emit("update", params["update"])
+        session.apply("update", params["update"])
 
     async def _on_agent_request(self, method: str, params: JSON) -> Any:
         if method != "session/request_permission":
@@ -368,10 +359,14 @@ class SessionManager:
             PendingPermission(session.id, future)
         )
 
-        session.emit("permission_request", {
+        # Kiro says which tool it wants to use, and what it is about to run.
+        kiro = (params.get("_meta") or {}).get("kiro") or {}
+        session.apply("permission_request", {
             "permissionId": permission_id,
             "toolCall": params.get("toolCall"),
             "options": params.get("options", []),
+            "toolName": kiro.get("toolId"),
+            "command": kiro.get("command"),
         })
 
         try:
@@ -379,7 +374,7 @@ class SessionManager:
         finally:
             del self._permissions[permission_id]
 
-        session.emit("permission_resolved", {
+        session.apply("permission_resolved", {
             "permissionId": permission_id,
             "outcome": answer.outcome,
             "reason": answer.reason,

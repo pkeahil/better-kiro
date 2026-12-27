@@ -82,17 +82,16 @@ browser (SolidJS)  ──HTTP POST──▶  server (FastAPI)  ──JSON-RPC ov
                    ◀──WebSocket──                     ◀──────────────────────
 ```
 
-The server owns the `kiro-cli acp` process. The frontend sends commands as `POST` requests and receives everything else, such as message text, tool calls and permission requests, over one WebSocket. That one connection carries the events of every open tab, so background tabs stay up to date. Each event has an id that increases within its session, and each loaded session has an epoch. After a dropped connection, the page subscribes again with the last id and epoch it has, and the server sends only what was missed, or tells the page to start over if the server has restarted since. The messages are described in `server/src/kiro_acp/gateway.py`.
+The server owns the `kiro-cli acp` process. The frontend sends commands as `POST` requests and receives everything else over one WebSocket. The server builds each session's conversation from Kiro's events (messages, tool calls, permission requests, whether the agent is busy), so a frontend never handles Kiro's raw events. A page that subscribes to a session first gets the whole conversation as one message, then small changes as they happen. That one connection carries every open tab, so background tabs stay up to date. After a dropped connection, the page subscribes again and gets a fresh snapshot, so nothing needs to be remembered between connections. The messages are described in `server/src/kiro_acp/gateway.py`.
 
 | Endpoint                          | Purpose                                                          |
 | --------------------------------- | ---------------------------------------------------------------- |
 | `GET /sessions`                   | List the sessions Kiro has stored, newest first.                 |
 | `POST /sessions`                  | Start a session, optionally in a given working directory.        |
-| `POST /sessions/{id}/open`        | Resume a stored session. Kiro replays its history as events.    |
+| `POST /sessions/{id}/open`        | Resume a stored session, and put it back in the sidebar.        |
 | `POST /sessions/{id}/prompt`      | Send a message.                                                  |
 | `POST /sessions/{id}/cancel`      | Stop the current turn.                                           |
-| `WS /ws?v=1`                      | Events for every session the page subscribes to.                 |
-| `GET /sessions/{id}/events`       | The session's event stream (SSE). Not used by the frontend any more. |
+| `WS /ws?v=2`                      | The conversations of every session the page subscribes to.       |
 | `POST /permissions/{id}`          | Answer a permission request, optionally with a reason to decline. |
 | `GET /directories?path=`          | List the folders inside a folder, for picking a working directory. |
 | `GET /workspace`                  | The sidebar's folders and hidden sessions.                      |
@@ -104,8 +103,9 @@ The server owns the `kiro-cli acp` process. The frontend sends commands as `POST
 - `server/src/kiro_acp/acp.py`: the ACP client. Starts `kiro-cli acp` and handles JSON-RPC.
 - `server/src/kiro_acp/sessions.py`: session state, the event log and pending permission requests.
 - `server/src/kiro_acp/workspace.py`: the sidebar's folders and hidden sessions, stored in a JSON file.
-- `server/src/kiro_acp/gateway.py`: the WebSocket that streams events to the browser.
+- `server/src/kiro_acp/conversation.py`: builds a session's conversation from Kiro's events.
+- `server/src/kiro_acp/gateway.py`: the WebSocket that streams conversations to the browser.
 - `server/src/kiro_acp/api.py`: the HTTP API.
-- `frontend/src/`: the SolidJS app. `gateway.ts` is the WebSocket connection, `streams.ts` keeps each open tab's conversation up to date, `chat.ts` turns events into chat state, and `shellFormat.ts` lays out shell commands.
+- `frontend/src/`: the SolidJS app. `gateway.ts` is the WebSocket connection, `streams.ts` keeps each open tab's conversation up to date, `chat.ts` applies the server's changes to a conversation, and `shellFormat.ts` lays out shell commands.
 - `docs/acp-messages.md`: real ACP messages captured from Kiro CLI, as a reference.
 - `server/prototype/`: the first command-line version, kept for reference.

@@ -1,15 +1,14 @@
-"""HTTP API for frontends. Commands are POST requests. Events are streamed
-over SSE.
+"""HTTP API for frontends. Commands are POST requests. Conversations are
+streamed over a WebSocket (see gateway.py).
 
     POST /sessions                      {"cwd"?}          -> session
     GET  /sessions                                        -> [session]
     POST /sessions/{id}/open                              -> 204
     POST /sessions/{id}/prompt          {"text"}          -> 202
     POST /sessions/{id}/cancel                            -> 204
-    GET  /sessions/{id}/events          SSE, resumes from Last-Event-ID
     POST /permissions/{id}              {"optionId"|null, "reason"?} -> 204
     GET  /directories?path=             -> {"path", "directories"}
-    WS   /ws?v=1                        events for many sessions, see gateway.py
+    WS   /ws?v=2                        conversations of many sessions, see gateway.py
     GET    /workspace                                     -> workspace
     POST   /workspace/folders           {"path"}          -> workspace
     DELETE /workspace/folders?path=                       -> workspace
@@ -19,7 +18,8 @@ over SSE.
 A session is ``{"id", "cwd", "title", "updatedAt"}``. ``GET /sessions`` lists
 every session Kiro has stored, newest first. A stored session must be opened
 before its other endpoints work. Opening it makes Kiro replay its history into
-the event stream. Sessions created with ``POST /sessions`` are already open.
+the session's conversation. Sessions created with ``POST /sessions`` are
+already open. Subscribing to a session over the WebSocket opens it too.
 
 ``GET /directories`` lists the folders inside a folder, so a frontend can
 offer completions when choosing a new session's working directory. Without
@@ -32,9 +32,6 @@ shows and which sessions are hidden from it. It is stored by this server in
 ``~/.config/better-kiro/workspace.json`` (see workspace.py). On first use it
 is filled with the folders of the sessions Kiro already has. Creating or
 opening a session adds its folder, and opening a session un-hides it.
-
-Each SSE message uses the event's id as its SSE ``id``. The message body is
-JSON: ``{"id", "type", "data"}``.
 
 Protection against web pages and DNS rebinding:
     Requests with ``Host`` header outside KIRO_ACP_ALLOWED_HOSTS - rejected.
@@ -71,9 +68,7 @@ from typing import NoReturn
 from fastapi import (
     Depends,
     FastAPI,
-    Header,
     HTTPException,
-    Query,
     Request,
     Response,
     WebSocket,
@@ -81,7 +76,6 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import HTTPConnection
@@ -238,13 +232,6 @@ async def get_workspace(
             normalize_folder(summary.cwd) for summary in summaries
         ))
     return store
-
-
-def get_session(
-    session_id: str,
-    manager: SessionManager = Depends(get_manager)
-) -> Session:
-    return manager.get_session(session_id)
 
 
 def create_app(
@@ -429,7 +416,7 @@ def create_app(
         body: PromptBody,
         manager: SessionManager = Depends(get_manager)
     ) -> None:
-        manager.send_prompt(session_id, body.text)
+        await manager.send_prompt(session_id, body.text)
 
     @app.post("/sessions/{session_id}/cancel", status_code=204)
     async def cancel(
@@ -438,32 +425,6 @@ def create_app(
     ) -> Response:
         await manager.cancel(session_id)
         return Response(status_code=204)
-
-    @app.get(
-        "/sessions/{session_id}/events",
-        response_class=EventSourceResponse
-    )
-    async def events(
-        # The session is looked up in a dependency, because an error raised
-        # inside this generator would come after the 200 status was already
-        # sent.
-        session: Session = Depends(get_session),
-        after: int | None = Query(default=None, ge=0),
-        last_event_id: str | None = Header(default=None),
-    ) -> AsyncIterator[ServerSentEvent]:
-
-        if after is None:
-            after = (
-                int(last_event_id)
-                if last_event_id and last_event_id.isdigit()
-                else 0
-            )
-
-        async for event in session.subscribe(after):
-            yield ServerSentEvent(
-                id=str(event.id),
-                data={"id": event.id, "type": event.type, "data": event.data},
-            )
 
     @app.post("/permissions/{permission_id}", status_code=204)
     async def resolve_permission(

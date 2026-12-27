@@ -1,39 +1,32 @@
-// The page's connection to the server's event stream: one WebSocket that
-// carries the events of every session the page is subscribed to. The messages
-// are described in server/src/kiro_acp/gateway.py.
+// The page's connection to the server: one WebSocket that carries the
+// conversations of every session the page is subscribed to. The messages are
+// described in server/src/kiro_acp/gateway.py.
 //
 // This class only handles the connection. It has no Solid or DOM code, so it
-// can be tested on its own. What to do with the events is up to the handlers.
+// can be tested on its own. What to do with the conversations is up to the
+// handlers.
 //
 // What it does:
 // - Opens the connection, and reopens it if it drops, waiting longer after
 //   each failed attempt.
 // - Treats a long silence as a dead connection. The server sends a heartbeat
 //   regularly, because a browser can't see the WebSocket's own pings.
-// - Remembers, for each subscribed session, the last event id and the epoch
-//   it has seen. After a reconnect it subscribes again with those, so the
-//   server sends only what was missed, or says "start from scratch" if the
-//   server has forgotten the session in the meantime.
-import type { ServerEvent } from './api.ts'
+// - After every (re)connection, subscribes to each session again. The server
+//   answers each with the whole conversation, so nothing needs to be
+//   remembered between connections.
+import type { Change, ChatState } from './chat.ts'
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'closed'
 
 export interface GatewayHandlers {
   onStatus: (status: ConnectionStatus) => void
-  // The server accepted a subscription. If fromStart is true, the page's saved
-  // events for this session can't be continued and must be discarded. The
-  // events that follow then begin at the first one.
-  onSubscribed: (session: string, epoch: string, fromStart: boolean) => void
-  onEvent: (session: string, event: ServerEvent) => void
-  // The events the page missed have all arrived. Later events are live.
-  onCaughtUp: (session: string) => void
+  // The conversation of a subscribed session, as it is now. It replaces
+  // whatever the page had for that session.
+  onSnapshot: (session: string, conversation: ChatState) => void
+  // What changed in a conversation since the last message about it.
+  onChanges: (session: string, changes: Change[]) => void
   // session is null for errors that aren't about one session.
   onError: (session: string | null, code: string, message: string) => void
-}
-
-interface Subscription {
-  after: number // id of the last event received, 0 for none
-  epoch: string | null // the epoch those events belong to, null for none
 }
 
 const FIRST_RETRY_DELAY_MS = 500
@@ -50,7 +43,7 @@ export class GatewayClient {
   private socket: WebSocket | null = null
   private status: ConnectionStatus = 'closed'
   private wanted = false // between connect() and close()
-  private subscriptions = new Map<string, Subscription>()
+  private subscriptions = new Set<string>()
 
   private heartbeatMs = 25_000
   private failedAttempts = 0
@@ -77,13 +70,13 @@ export class GatewayClient {
     this.setStatus('closed')
   }
 
-  // Start receiving a session's events, from the beginning. The server loads
-  // the session from Kiro if it isn't loaded yet. Once the connection is up,
-  // the subscription survives drops by itself.
+  // Start receiving a session's conversation. The server loads the session
+  // from Kiro if it isn't loaded yet. Once the connection is up, the
+  // subscription survives drops by itself.
   subscribe(session: string): void {
     if (this.subscriptions.has(session)) return
-    this.subscriptions.set(session, { after: 0, epoch: null })
-    this.sendSubscribe(session)
+    this.subscriptions.add(session)
+    this.send({ op: 'subscribe', session })
   }
 
   unsubscribe(session: string): void {
@@ -111,6 +104,7 @@ export class GatewayClient {
     socket.onmessage = (event) => {
       if (socket === this.socket && typeof event.data === 'string') this.onMessage(event.data)
     }
+
     // A failed attempt is reported with an error event, and some
     // implementations send no close event after it, so either one counts. If
     // both arrive, the second is ignored, because the socket is dropped first.
@@ -181,13 +175,6 @@ export class GatewayClient {
     if (this.status === 'connected' && this.socket) this.socket.send(JSON.stringify(message))
   }
 
-  private sendSubscribe(session: string): void {
-    const subscription = this.subscriptions.get(session)
-    if (subscription) {
-      this.send({ op: 'subscribe', session, after: subscription.after, epoch: subscription.epoch })
-    }
-  }
-
   private onMessage(text: string): void {
     let message
     try {
@@ -202,31 +189,18 @@ export class GatewayClient {
       case 'hello':
         this.heartbeatMs = message.heartbeatMs
         this.failedAttempts = 0
-        this.resetWatchdog()
+        this.resetWatchdog() // again, now that the server's interval is known
         this.setStatus('connected')
-        // Subscribing again with what the page already has is how it resumes.
-        for (const session of this.subscriptions.keys()) this.sendSubscribe(session)
+        // The server answers each subscription with a fresh snapshot.
+        for (const session of this.subscriptions) this.send({ op: 'subscribe', session })
         break
 
-      case 'subscribed': {
-        const subscription = this.subscriptions.get(message.session)
-        if (!subscription) break // unsubscribed in the meantime
-        subscription.epoch = message.epoch
-        if (message.fromStart) subscription.after = 0
-        this.handlers.onSubscribed(message.session, message.epoch, message.fromStart)
+      case 'snapshot':
+        if (this.subscriptions.has(message.session)) this.handlers.onSnapshot(message.session, message.conversation)
         break
-      }
 
-      case 'event': {
-        const subscription = this.subscriptions.get(message.session)
-        if (!subscription) break
-        subscription.after = Math.max(subscription.after, message.id)
-        this.handlers.onEvent(message.session, { id: message.id, type: message.type, data: message.data })
-        break
-      }
-
-      case 'caught_up':
-        if (this.subscriptions.has(message.session)) this.handlers.onCaughtUp(message.session)
+      case 'changes':
+        if (this.subscriptions.has(message.session)) this.handlers.onChanges(message.session, message.changes)
         break
 
       case 'error':

@@ -1,49 +1,40 @@
-// The conversations of the open tabs, kept up to date from the server's event
-// stream. Connects the GatewayClient (the connection) to Solid (what the UI
-// reads). Create it once, in the App component.
+// The conversations of the open tabs, kept up to date from the server.
+// Connects the GatewayClient (the connection) to Solid (what the UI reads).
+// Create it once, in the App component.
 import { createSignal, createStore } from 'solid-js'
-import { applyEvent, initialChatState, type ChatState } from './chat.ts'
+import { applyChanges, initialChatState, type ChatState } from './chat.ts'
 import { GatewayClient, type ConnectionStatus } from './gateway.ts'
 
 export interface SessionStream {
   chat: ChatState
-  epoch: string | null // the epoch of the server's copy these events come from
-  ready: boolean // the history has finished arriving, so the chat can be shown
+  ready: boolean // the conversation has arrived, so the chat can be shown
 }
+
+type Streams = Record<string, SessionStream | undefined>
 
 export function createStreams(
   url: string,
   // Called when the server reports a problem. session is null if it isn't about one session.
   onError: (session: string | null, code: string, message: string) => void,
 ) {
-  const [streams, setStreams] = createStore<Record<string, SessionStream | undefined>>({})
+  const [streams, setStreams] = createStore<Streams>({})
   const [status, setStatus] = createSignal<ConnectionStatus>('closed')
 
   const client = new GatewayClient(url, {
     onStatus: (next) => setStatus(next),
 
-    onSubscribed: (session, epoch, fromStart) =>
+    onSnapshot: (session, conversation) =>
       setStreams((all) => {
         const stream = all[session]
         if (!stream) return
-        stream.epoch = epoch
-        if (fromStart) {
-          // The copy of the conversation we had is out of date, or we had none.
-          stream.chat = initialChatState()
-          stream.ready = false
-        }
+        stream.chat = conversation
+        stream.ready = true
       }),
 
-    onEvent: (session, event) =>
+    onChanges: (session, changes) =>
       setStreams((all) => {
         const stream = all[session]
-        if (stream) applyEvent(stream.chat, event)
-      }),
-
-    onCaughtUp: (session) =>
-      setStreams((all) => {
-        const stream = all[session]
-        if (stream) stream.ready = true
+        if (stream) applyChanges(stream.chat, changes)
       }),
 
     onError,
@@ -59,10 +50,10 @@ export function createStreams(
     stop: () => client.close(),
     retryNow: () => client.retryNow(),
 
-    // Start following a session: its events arrive in streams[session].
+    // Start following a session: its conversation arrives in streams[session].
     open: (session: string) => {
       setStreams((all) => {
-        if (!all[session]) all[session] = { chat: initialChatState(), epoch: null, ready: false }
+        if (!all[session]) all[session] = { chat: initialChatState(), ready: false }
       })
       client.subscribe(session)
     },

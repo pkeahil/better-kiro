@@ -13,15 +13,8 @@ export interface SessionInfo {
   updatedAt: string | null // ISO 8601 timestamp
 }
 
-// One message from GET /sessions/{id}/events.
-export interface ServerEvent {
-  id: number
-  type: string
-  data: Payload
-}
-
 // The WebSocket address of the same server, for the event stream.
-export const gatewayUrl = () => `${BASE.replace(/^http/, 'ws')}/ws?v=1`
+export const gatewayUrl = () => `${BASE.replace(/^http/, 'ws')}/ws?v=2`
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(BASE + path, {
@@ -90,19 +83,3 @@ export const cancelTurn = (sessionId: string) =>
 // explanation when declining; Kiro passes it on to the agent.
 export const resolvePermission = (permissionId: string, optionId: string | null, reason?: string) =>
   post(`/permissions/${encodeURIComponent(permissionId)}`, { optionId, reason })
-
-interface EventHandlers {
-  onEvent: (event: ServerEvent) => void
-  onConnectionChange: (connected: boolean) => void
-}
-
-// Opens the SSE stream for a session and returns a function that closes it.
-// If the connection drops, the browser reconnects by itself and sends the
-// Last-Event-ID header, so the server resumes after the last event we received.
-export function openEvents(sessionId: string, handlers: EventHandlers): () => void {
-  const source = new EventSource(`${BASE}/sessions/${encodeURIComponent(sessionId)}/events`)
-  source.onopen = () => handlers.onConnectionChange(true)
-  source.onerror = () => handlers.onConnectionChange(false)
-  source.onmessage = (message) => handlers.onEvent(JSON.parse(message.data))
-  return () => source.close()
-}
