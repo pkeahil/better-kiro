@@ -233,6 +233,7 @@ export default function App() {
                   connection={streams.status()}
                   run={run}
                   onClose={() => closeTab(id)}
+                  onLoadOlder={(beforeAdd) => streams.loadOlder(id, beforeAdd)}
                 />
               )}
             </Show>

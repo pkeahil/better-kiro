@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onSettled, Show } from 'solid-js'
+import { createEffect, createSignal, flush, For, onSettled, Show } from 'solid-js'
 import { cancelTurn, resolvePermission, sendPrompt } from '../api.ts'
 import type { ConnectionStatus } from '../gateway.ts'
 import type { SessionStream } from '../streams.ts'
@@ -18,11 +18,18 @@ interface Props {
   run: (action: () => Promise<void>) => Promise<boolean>
   // Removes this session from the main view. It stays open on the server.
   onClose: () => void
+  // Fetches the page of items before the oldest one shown, and adds it at the
+  // top. Resolves to true if items were added. beforeAdd runs right before.
+  onLoadOlder: (beforeAdd: () => void) => Promise<boolean>
 }
 
 // How long loading has to take before a "Loading…" message appears. Faster
 // loads show nothing, because a message that flashes by is worse than none.
 const SLOW_LOAD_MS = 300
+
+// Older items are fetched when the view is scrolled to within this distance
+// of the top, so they are usually there before the user reaches it.
+const LOAD_OLDER_MARGIN_PX = 600
 
 // One open session: shows its conversation, and sends what the user does.
 // App mounts a new ChatView each time the shown tab changes.
@@ -38,6 +45,34 @@ export default function ChatView(props: Props) {
     if (!messagesEl) return
     const distance = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight
     atBottom = distance < 40
+    loadOlderIfNeeded()
+  }
+
+  // Fetches older items when the view is near the top, or when what is shown
+  // doesn't fill the view. Adding items at the top would push what the user
+  // is reading down the page, so the scroll position is moved by the height
+  // that was added, and the same content stays in view.
+  let loadingOlder = false
+  const loadOlderIfNeeded = async () => {
+    const el = messagesEl
+    if (!el || loadingOlder || !props.stream.ready || props.stream.chat.start === 0) return
+    if (el.scrollTop > LOAD_OLDER_MARGIN_PX && el.scrollHeight > el.clientHeight) return
+
+    loadingOlder = true
+    let heightBefore = 0
+    let topBefore = 0
+    try {
+      const added = await props.onLoadOlder(() => {
+        heightBefore = el.scrollHeight
+        topBefore = el.scrollTop
+      })
+      if (!added) return
+      flush() // put the new items on the page now, so their height can be measured
+      el.scrollTop = topBefore + (el.scrollHeight - heightBefore)
+    } finally {
+      loadingOlder = false
+    }
+    loadOlderIfNeeded() // in case the view still isn't filled
   }
 
   // A session that hasn't finished loading its history is hidden, so the
@@ -55,6 +90,7 @@ export default function ChatView(props: Props) {
       if (ready && messagesEl) {
         atBottom = true
         messagesEl.scrollTop = messagesEl.scrollHeight
+        loadOlderIfNeeded()
       }
     },
   )
@@ -87,6 +123,11 @@ export default function ChatView(props: Props) {
         ref={(el) => (messagesEl = el)}
         onScroll={onScroll}
       >
+        {/* Present while older items exist, so its height doesn't change
+            the layout when the text appears. */}
+        <Show when={props.stream.chat.start > 0}>
+          <p class="chat-older">{props.stream.loadingOlder ? 'Loading earlier messages…' : ''}</p>
+        </Show>
         <For each={props.stream.chat.items}>{(item) => <ChatItem item={item} />}</For>
       </div>
 

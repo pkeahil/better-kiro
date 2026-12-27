@@ -1,5 +1,7 @@
 // Thin wrappers around the kiro-acp server's HTTP API. See server/src/kiro_acp/api.py.
 
+import type { ChatItem } from './chat.ts'
+
 const BASE: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
 // ACP payloads are defined by the agent and vary by tool, so they stay loosely typed.
@@ -75,6 +77,13 @@ export const openSession = (sessionId: string) =>
 
 export const sendPrompt = (sessionId: string, text: string) =>
   post(`/sessions/${encodeURIComponent(sessionId)}/prompt`, { text })
+
+// The items just before position `before`, for scrolling up in a long
+// conversation. `start` is the position of the first item returned.
+export const listOlderItems = (sessionId: string, before: number, limit = 100) =>
+  request<{ start: number; items: ChatItem[] }>(
+    `/sessions/${encodeURIComponent(sessionId)}/items?before=${before}&limit=${limit}`,
+  )
 
 export const cancelTurn = (sessionId: string) =>
   post(`/sessions/${encodeURIComponent(sessionId)}/cancel`)

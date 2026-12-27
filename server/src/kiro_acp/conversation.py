@@ -11,6 +11,12 @@ A conversation has:
   one of ``user``, ``agent``, ``thought``, ``tool`` or ``error``. Items are only
   ever added at the end or changed in place, never removed, so an item can be
   named by its position in the list.
+
+A frontend usually holds only the newest items. A snapshot carries the last
+``PAGE_SIZE`` of them, with ``start``, the position of the first one, and older
+ones are fetched a page at a time as the user scrolls up. Positions always
+count from the start of the whole conversation, so they mean the same thing to
+every frontend whatever it holds.
 * ``permissions``: requests waiting for the user's answer.
 * ``busy``: whether the agent is working on a prompt.
 
@@ -19,7 +25,10 @@ dicts that a frontend can apply to its own copy. The changes are:
 
 * ``{"change": "item_added", "item": {...}}``
 * ``{"change": "text_appended", "index": n, "text": "..."}``
-* ``{"change": "item_updated", "index": n, "fields": {...}}``
+* ``{"change": "item_updated", "index": n, "item": {...}}``  the whole item.
+  The item may be older than what a frontend holds. Because the whole item is
+  sent, a frontend that is fetching that part of the conversation can keep the
+  update and put it in place of the fetched version.
 * ``{"change": "permission_added", "permission": {...}}``
 * ``{"change": "permission_removed", "permissionId": "..."}``
 * ``{"change": "busy", "busy": true}``
@@ -42,6 +51,9 @@ from typing import Any
 
 JSON = dict[str, Any]
 
+# How many items a snapshot carries, and how many an older page holds.
+PAGE_SIZE = 100
+
 
 class Conversation:
     def __init__(self) -> None:
@@ -51,18 +63,32 @@ class Conversation:
         # Where the first item for each tool call is, to find it again fast.
         self._tool_positions: dict[str, int] = {}
 
-    def to_json(self) -> str:
-        """The whole conversation as JSON text, for sending in one piece.
+    def snapshot_json(self, limit: int = PAGE_SIZE) -> str:
+        """The conversation as JSON text, with only its newest ``limit`` items.
 
-        It is turned into text immediately, so what is sent can't be changed
-        by events that arrive while it waits to go out.
+        ``start`` is the position of the first item included, so a frontend
+        knows whether older ones exist. The text is made immediately, so what
+        is sent can't be changed by events that arrive while it waits to go
+        out.
         """
+        start = max(0, len(self.items) - limit)
         return json.dumps(
             {
-                "items": self.items,
+                "start": start,
+                "items": self.items[start:],
                 "permissions": self.permissions,
                 "busy": self.busy,
             },
+            ensure_ascii=False,
+        )
+
+    def page_json(self, before: int, limit: int = PAGE_SIZE) -> str:
+        """The ``limit`` items just before position ``before``, as JSON text:
+        ``{"start", "items"}``. ``start`` is the position of the first one."""
+        before = max(0, min(before, len(self.items)))
+        start = max(0, before - limit)
+        return json.dumps(
+            {"start": start, "items": self.items[start:before]},
             ensure_ascii=False,
         )
 
@@ -184,7 +210,7 @@ class Conversation:
             return []
 
         item.update(fields)
-        return [{"change": "item_updated", "index": position, "fields": fields}]
+        return [{"change": "item_updated", "index": position, "item": dict(item)}]
 
     # ---- the rest --------------------------------------------------------
 

@@ -82,7 +82,7 @@ browser (SolidJS)  ──HTTP POST──▶  server (FastAPI)  ──JSON-RPC ov
                    ◀──WebSocket──                     ◀──────────────────────
 ```
 
-The server owns the `kiro-cli acp` process. The frontend sends commands as `POST` requests and receives everything else over one WebSocket. The server builds each session's conversation from Kiro's events (messages, tool calls, permission requests, whether the agent is busy), so a frontend never handles Kiro's raw events. A page that subscribes to a session first gets the whole conversation as one message, then small changes as they happen. That one connection carries every open tab, so background tabs stay up to date. After a dropped connection, the page subscribes again and gets a fresh snapshot, so nothing needs to be remembered between connections. The messages are described in `server/src/kiro_acp/gateway.py`.
+The server owns the `kiro-cli acp` process. The frontend sends commands as `POST` requests and receives everything else over one WebSocket. The server builds each session's conversation from Kiro's events (messages, tool calls, permission requests, whether the agent is busy), so a frontend never handles Kiro's raw events. A page that subscribes to a session first gets the conversation as one message, with only its newest 100 items, then small changes as they happen. Older items are fetched over HTTP, 100 at a time, as you scroll up, so a long session opens as quickly as a short one. That one connection carries every open tab, so background tabs stay up to date. After a dropped connection, the page subscribes again and gets a fresh snapshot, so nothing needs to be remembered between connections. The messages are described in `server/src/kiro_acp/gateway.py`.
 
 | Endpoint                          | Purpose                                                          |
 | --------------------------------- | ---------------------------------------------------------------- |
@@ -91,6 +91,7 @@ The server owns the `kiro-cli acp` process. The frontend sends commands as `POST
 | `POST /sessions/{id}/open`        | Resume a stored session, and put it back in the sidebar.        |
 | `POST /sessions/{id}/prompt`      | Send a message.                                                  |
 | `POST /sessions/{id}/cancel`      | Stop the current turn.                                           |
+| `GET /sessions/{id}/items?before=` | Older items of a conversation, for scrolling up.                |
 | `WS /ws?v=2`                      | The conversations of every session the page subscribes to.       |
 | `POST /permissions/{id}`          | Answer a permission request, optionally with a reason to decline. |
 | `GET /directories?path=`          | List the folders inside a folder, for picking a working directory. |

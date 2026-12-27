@@ -6,6 +6,7 @@ streamed over a WebSocket (see gateway.py).
     POST /sessions/{id}/open                              -> 204
     POST /sessions/{id}/prompt          {"text"}          -> 202
     POST /sessions/{id}/cancel                            -> 204
+    GET  /sessions/{id}/items?before=&limit=              -> {"start", "items"}
     POST /permissions/{id}              {"optionId"|null, "reason"?} -> 204
     GET  /directories?path=             -> {"path", "directories"}
     WS   /ws?v=2                        conversations of many sessions, see gateway.py
@@ -20,6 +21,11 @@ every session Kiro has stored, newest first. A stored session must be opened
 before its other endpoints work. Opening it makes Kiro replay its history into
 the session's conversation. Sessions created with ``POST /sessions`` are
 already open. Subscribing to a session over the WebSocket opens it too.
+
+``GET /sessions/{id}/items`` returns the items just before position ``before``,
+for a frontend that holds only the newest ones and is scrolling up. The
+session must be open (subscribing to it opens it). See conversation.py for how
+positions work.
 
 ``GET /directories`` lists the folders inside a folder, so a frontend can
 offer completions when choosing a new session's working directory. Without
@@ -69,6 +75,7 @@ from fastapi import (
     Depends,
     FastAPI,
     HTTPException,
+    Query,
     Request,
     Response,
     WebSocket,
@@ -81,6 +88,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import HTTPConnection
 
 from .acp import AcpError
+from .conversation import PAGE_SIZE
 from .gateway import PROTOCOL_VERSION, GatewayConnection
 from .workspace import Workspace, WorkspaceStore, normalize_folder
 from .sessions import (
@@ -93,6 +101,8 @@ from .sessions import (
 )
 
 log = logging.getLogger(__name__)
+
+MAX_PAGE_SIZE = 500
 
 
 class CreateSessionBody(BaseModel):
@@ -425,6 +435,19 @@ def create_app(
     ) -> Response:
         await manager.cancel(session_id)
         return Response(status_code=204)
+
+    @app.get("/sessions/{session_id}/items")
+    async def list_items(
+        session_id: str,
+        before: int = Query(ge=0),
+        limit: int = Query(default=PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+        manager: SessionManager = Depends(get_manager)
+    ) -> Response:
+        session = manager.get_session(session_id)  # 404 if it isn't open
+        return Response(
+            session.conversation.page_json(before, limit),
+            media_type="application/json"
+        )
 
     @app.post("/permissions/{permission_id}", status_code=204)
     async def resolve_permission(

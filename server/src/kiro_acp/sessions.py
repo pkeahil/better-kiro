@@ -55,7 +55,7 @@ class SessionBusy(Exception):
 
 @dataclass(frozen=True)
 class Snapshot:
-    """The whole conversation, as it is now."""
+    """The conversation as it is now, with only its newest items."""
 
     json: str  # JSON text, made when the snapshot was taken so it can't change
 
@@ -111,8 +111,9 @@ class Session:
     async def subscribe(self) -> AsyncIterator[Snapshot | Changes]:
         """Follow this session, for one subscriber.
 
-        First yield a ``Snapshot`` of the whole conversation. Then yield
-        ``Changes`` as they happen, until the caller stops iterating.
+        First yield a ``Snapshot`` of the conversation (with its newest items).
+        Then yield ``Changes`` as they happen, until the caller stops
+        iterating.
 
         A subscriber that connects later, or again after losing its
         connection, simply gets a new snapshot, so nothing needs to be
@@ -125,7 +126,7 @@ class Session:
         self._subscribers.add(queue)
 
         try:
-            yield Snapshot(self.conversation.to_json())
+            yield Snapshot(self.conversation.snapshot_json())
 
             while True:
                 yield await queue.get()

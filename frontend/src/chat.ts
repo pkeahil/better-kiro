@@ -38,29 +38,45 @@ export interface PermissionRequest {
   command?: string // the shell command it is about to run, when Kiro says
 }
 
+// The page holds only the newest part of a conversation: `items` are the
+// items from position `start` to the end. Older ones are fetched as the user
+// scrolls up, which lowers `start`.
 export interface ChatState {
+  start: number // position of items[0] in the whole conversation
   items: ChatItem[]
   permissions: PermissionRequest[]
   busy: boolean // true while the agent is working on a prompt
 }
 
 export function initialChatState(): ChatState {
-  return { items: [], permissions: [], busy: false }
+  return { start: 0, items: [], permissions: [], busy: false }
 }
 
 // One change to a conversation. Items are only ever added at the end or
-// changed in place, so an item is named by its position in the list.
+// changed in place, so an item is named by its position in the whole
+// conversation, counted from the first item.
 export type Change =
   | { change: 'item_added'; item: ChatItem }
   | { change: 'text_appended'; index: number; text: string }
-  | { change: 'item_updated'; index: number; fields: Partial<ToolItem> }
+  | { change: 'item_updated'; index: number; item: ChatItem } // the whole item
   | { change: 'permission_added'; permission: PermissionRequest }
   | { change: 'permission_removed'; permissionId: string }
   | { change: 'busy'; busy: boolean }
 
+// An update to an item older than what the page holds.
+export interface MissedUpdate {
+  index: number
+  item: ChatItem
+}
+
 // Applies the changes in order. Meant to be called on a store draft:
 //   setStreams((all) => { applyChanges(all[id].chat, changes) })
-export function applyChanges(state: ChatState, changes: Change[]): void {
+//
+// Returns the updates to items the page doesn't hold, so a caller that is
+// fetching that part of the conversation can put them in place afterwards.
+export function applyChanges(state: ChatState, changes: Change[]): MissedUpdate[] {
+  const missed: MissedUpdate[] = []
+
   for (const change of changes) {
     switch (change.change) {
       case 'item_added':
@@ -68,18 +84,16 @@ export function applyChanges(state: ChatState, changes: Change[]): void {
         break
 
       case 'text_appended': {
-        const item = state.items[change.index]
+        // Always the last item, which the page always holds.
+        const item = state.items[change.index - state.start]
         if (item && 'text' in item) item.text += change.text
         break
       }
 
       case 'item_updated': {
-        const item = state.items[change.index]
-        if (item) {
-          for (const [key, value] of Object.entries(change.fields)) {
-            ;(item as unknown as Record<string, unknown>)[key] = value
-          }
-        }
+        const local = change.index - state.start
+        if (local >= 0 && local < state.items.length) state.items[local] = change.item
+        else if (local < 0) missed.push({ index: change.index, item: change.item })
         break
       }
 
@@ -96,4 +110,18 @@ export function applyChanges(state: ChatState, changes: Change[]): void {
         break
     }
   }
+
+  return missed
+}
+
+// Adds an older page in front of what the page holds. `missed` are updates
+// that arrived for those items while the page was being fetched. They are
+// newer than the fetched copies, so they replace them.
+export function prependItems(state: ChatState, start: number, items: ChatItem[], missed: Map<number, ChatItem>): void {
+  const end = start + items.length
+  if (end !== state.start) return // not the page just before; can't join them up
+
+  const page = items.map((item, i) => missed.get(start + i) ?? item)
+  state.items = [...page, ...state.items]
+  state.start = start
 }

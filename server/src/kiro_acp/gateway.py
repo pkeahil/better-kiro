@@ -20,9 +20,12 @@ The server sends:
     heartbeat    {"op"}  Every ``heartbeatMs``, so the page can tell a dead
                  connection from a quiet one. Browsers can't see WebSocket
                  pings, so this is a normal message.
-    snapshot     {"op", "session", "conversation"}  The whole conversation as
-                 it is now. It answers subscribe, and the page replaces what
-                 it has for the session with it.
+    snapshot     {"op", "session", "conversation"}  The conversation as it is
+                 now: {"start", "items", "permissions", "busy"}, with only the
+                 newest items. ``start`` is the position of the first one.
+                 Older items are fetched over HTTP, with GET
+                 /sessions/{id}/items. It answers subscribe, and the page
+                 replaces what it has for the session with it.
     changes      {"op", "session", "changes"}  What changed since the last
                  message about the session. The kinds of change are listed in
                  conversation.py.
