@@ -9,6 +9,7 @@ streamed over a WebSocket (see gateway.py).
     GET  /sessions/{id}/items?before=&limit=              -> {"start", "items"}
     POST /permissions/{id}              {"optionId"|null, "reason"?} -> 204
     GET  /directories?path=             -> {"path", "directories"}
+    GET  /usage                         -> the account's plan and credits
     WS   /ws?v=2                        conversations of many sessions, see gateway.py
     GET    /workspace                                     -> workspace
     POST   /workspace/folders           {"path"}          -> workspace
@@ -26,6 +27,11 @@ already open. Subscribing to a session over the WebSocket opens it too.
 for a frontend that holds only the newest ones and is scrolling up. The
 session must be open (subscribing to it opens it). See conversation.py for how
 positions work.
+
+``GET /usage`` returns what ``/usage`` shows in Kiro CLI: the plan, credits
+used per kind, bonus credits and when the billing cycle resets. It comes from
+the Kiro extension ``_kiro/account/getUsage``, whose shape Kiro doesn't
+document, so it is passed through as Kiro sends it.
 
 ``GET /directories`` lists the folders inside a folder, so a frontend can
 offer completions when choosing a new session's working directory. Without
@@ -97,7 +103,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import HTTPConnection
 
-from .acp import AcpError
+from .acp import JSON, AcpError
 from .conversation import PAGE_SIZE
 from .gateway import PROTOCOL_VERSION, GatewayConnection
 from .workspace import Workspace, WorkspaceStore, normalize_folder
@@ -474,6 +480,17 @@ def create_app(
             session.conversation.page_json(before, limit),
             media_type="application/json"
         )
+
+    @app.get("/usage")
+    async def usage(manager: SessionManager = Depends(get_manager)) -> JSON:
+        result = await manager.usage()
+        if not isinstance(result, dict) or not result.get("success"):
+            message = result.get("message") if isinstance(result, dict) else None
+            raise HTTPException(
+                status_code=502,
+                detail=f"kiro: {message or 'could not get usage'}"
+            )
+        return result.get("data") or {}
 
     @app.post("/permissions/{permission_id}", status_code=204)
     async def resolve_permission(

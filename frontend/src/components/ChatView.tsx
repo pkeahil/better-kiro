@@ -1,11 +1,13 @@
 import { createEffect, createSignal, flush, For, onSettled, Show } from 'solid-js'
 import { cancelTurn, resolvePermission, sendPrompt } from '../api.ts'
+import type { AppDialog } from '../commands.ts'
 import type { ConnectionStatus } from '../gateway.ts'
 import type { SessionStream } from '../streams.ts'
 import ChatHeader from './ChatHeader.tsx'
 import ChatItem from './ChatItem.tsx'
 import Composer from './Composer.tsx'
 import PermissionPrompt from './PermissionPrompt.tsx'
+import UsageDialog from './UsageDialog.tsx'
 
 interface Props {
   sessionId: string
@@ -35,6 +37,8 @@ const LOAD_OLDER_MARGIN_PX = 600
 // App mounts a new ChatView each time the shown tab changes.
 export default function ChatView(props: Props) {
   const [loadingIsSlow, setLoadingIsSlow] = createSignal(false)
+  // A dialog opened by one of the app's commands, such as /usage.
+  const [dialog, setDialog] = createSignal<AppDialog | null>(null)
   let messagesEl: HTMLDivElement | undefined
 
   // Whether the user is at the bottom of the messages. Updated on every scroll.
@@ -148,8 +152,14 @@ export default function ChatView(props: Props) {
         )}
       </Show>
 
+      <Show when={dialog() === 'usage'}>
+        <UsageDialog onClose={() => setDialog(null)} />
+      </Show>
+
       <Composer
         disabled={props.stream.chat.busy}
+        commands={props.stream.chat.commands}
+        commandContext={{ openDialog: setDialog }}
         onSend={(text) => props.run(() => sendPrompt(props.sessionId, text))}
       />
     </>

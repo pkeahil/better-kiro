@@ -38,6 +38,15 @@ export interface PermissionRequest {
   command?: string // the shell command it is about to run, when Kiro says
 }
 
+// A command Kiro offers in a session: one of its skills or custom agents.
+// It is run by sending "/name" at the start of a prompt.
+export interface KiroCommand {
+  name: string
+  description: string
+  hint: string | null // what to type after the name, if anything
+  type: string | null // "skill" or "custom-agent"
+}
+
 // The page holds only the newest part of a conversation: `items` are the
 // items from position `start` to the end. Older ones are fetched as the user
 // scrolls up, which lowers `start`.
@@ -46,10 +55,11 @@ export interface ChatState {
   items: ChatItem[]
   permissions: PermissionRequest[]
   busy: boolean // true while the agent is working on a prompt
+  commands: KiroCommand[]
 }
 
 export function initialChatState(): ChatState {
-  return { start: 0, items: [], permissions: [], busy: false }
+  return { start: 0, items: [], permissions: [], busy: false, commands: [] }
 }
 
 // One change to a conversation. Items are only ever added at the end or
@@ -62,6 +72,7 @@ export type Change =
   | { change: 'permission_added'; permission: PermissionRequest }
   | { change: 'permission_removed'; permissionId: string }
   | { change: 'busy'; busy: boolean }
+  | { change: 'commands'; commands: KiroCommand[] } // the whole new list
 
 // An update to an item older than what the page holds.
 export interface MissedUpdate {
@@ -107,6 +118,10 @@ export function applyChanges(state: ChatState, changes: Change[]): MissedUpdate[
 
       case 'busy':
         state.busy = change.busy
+        break
+
+      case 'commands':
+        state.commands = change.commands
         break
     }
   }

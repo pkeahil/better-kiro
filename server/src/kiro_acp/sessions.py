@@ -40,6 +40,10 @@ log = logging.getLogger(__name__)
 
 CANCELLED: JSON = {"outcome": "cancelled"}
 
+# Command lists kept for sessions that aren't registered yet. Only the newest
+# few are kept, in case Kiro sends lists for sessions that are never opened.
+MAX_EARLY_COMMAND_LISTS = 20
+
 
 class SessionNotFound(Exception):
     pass
@@ -145,6 +149,7 @@ class SessionManager:
         self._summaries: dict[str, SessionSummary] = {}  # last listing
         self._opening: dict[str, asyncio.Task[Session]] = {}
         self._permissions: dict[str, PendingPermission] = {}
+        self._early_commands: dict[str, JSON] = {}  # see _on_notification
 
     # ---- lifecycle -------------------------------------------------------
 
@@ -165,8 +170,21 @@ class SessionManager:
     async def create_session(self, cwd: str) -> Session:
         result = await self._client.new_session(cwd)
         session = Session(id=result["sessionId"], cwd=cwd)
-        self._sessions[session.id] = session
+        self._register(session)
         return session
+
+    def _register(self, session: Session) -> None:
+        self._sessions[session.id] = session
+        # Kiro sends a new session's command list before it replies to
+        # session/new. It was kept for this moment, see _on_notification.
+        early = self._early_commands.pop(session.id, None)
+        if early is not None:
+            session.apply("update", early)
+
+    async def usage(self) -> JSON:
+        """The account's plan and credits, from Kiro (what /usage shows in
+        Kiro CLI). A Kiro extension, so its shape may change."""
+        return await self._client.request("_kiro/account/getUsage", {})
 
     def get_session(self, session_id: str) -> Session:
         try:
@@ -330,11 +348,20 @@ class SessionManager:
         if method != "session/update":
             return  # Kiro-specific notifications (_kiro/...) are not used yet.
 
-        session = self._sessions.get(params.get("sessionId", ""))
+        session_id = params.get("sessionId", "")
+        session = self._sessions.get(session_id)
         if session is None:
             # Kiro sends some updates before it replies to session/new, so this
-            # session has not been registered yet. Those updates are dropped.
-            log.debug("update for unknown session %s", params.get("sessionId"))
+            # session has not been registered yet. Most of them only describe
+            # Kiro's own state and are dropped. The command list is kept, so
+            # the session has it from the start.
+            update = params.get("update") or {}
+            if update.get("sessionUpdate") == "available_commands_update":
+                self._early_commands[session_id] = update
+                while len(self._early_commands) > MAX_EARLY_COMMAND_LISTS:
+                    self._early_commands.pop(next(iter(self._early_commands)))
+            else:
+                log.debug("update for unknown session %s", session_id)
             return
 
         session.apply("update", params["update"])

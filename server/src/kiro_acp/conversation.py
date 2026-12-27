@@ -19,6 +19,9 @@ count from the start of the whole conversation, so they mean the same thing to
 every frontend whatever it holds.
 * ``permissions``: requests waiting for the user's answer.
 * ``busy``: whether the agent is working on a prompt.
+* ``commands``: the commands Kiro offers in this session (its skills and
+  custom agents), each ``{"name", "description", "hint", "type"}``. A command
+  is run by sending ``/name`` at the start of a prompt.
 
 ``Conversation.apply`` takes one event and returns the changes it made, as small
 dicts that a frontend can apply to its own copy. The changes are:
@@ -32,6 +35,7 @@ dicts that a frontend can apply to its own copy. The changes are:
 * ``{"change": "permission_added", "permission": {...}}``
 * ``{"change": "permission_removed", "permissionId": "..."}``
 * ``{"change": "busy", "busy": true}``
+* ``{"change": "commands", "commands": [...]}``  the whole new list
 
 Events that don't change anything shown (most of what Kiro sends, such as
 status and usage updates) produce no changes.
@@ -60,6 +64,7 @@ class Conversation:
         self.items: list[JSON] = []
         self.permissions: list[JSON] = []
         self.busy = False
+        self.commands: list[JSON] = []
         # Where the first item for each tool call is, to find it again fast.
         self._tool_positions: dict[str, int] = {}
 
@@ -78,6 +83,7 @@ class Conversation:
                 "items": self.items[start:],
                 "permissions": self.permissions,
                 "busy": self.busy,
+                "commands": self.commands,
             },
             ensure_ascii=False,
         )
@@ -142,7 +148,29 @@ class Conversation:
         if kind == "tool_call_update":
             return self._update_tool_call(update)
 
+        if kind == "available_commands_update":
+            return self._set_commands(update.get("availableCommands") or [])
+
         return []
+
+    def _set_commands(self, available: list[Any]) -> list[JSON]:
+        commands = []
+        for command in available:
+            if not isinstance(command, dict) or not isinstance(command.get("name"), str):
+                continue
+            hint = (command.get("input") or {}).get("hint")
+            kind = ((command.get("_meta") or {}).get("kiro") or {}).get("type")
+            commands.append({
+                "name": command["name"],
+                "description": command.get("description") or "",
+                "hint": hint if isinstance(hint, str) else None,
+                "type": kind if isinstance(kind, str) else None,  # skill, custom-agent
+            })
+
+        if commands == self.commands:
+            return []
+        self.commands = commands
+        return [{"change": "commands", "commands": commands}]
 
     def _append_text(self, kind: str, content: Any) -> list[JSON]:
         """Message and thought text arrives in pieces. Pieces that arrive one

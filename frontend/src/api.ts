@@ -62,6 +62,23 @@ export const removeFolder = (path: string) =>
 export const hideSession = (sessionId: string) =>
   request<Workspace>(`/workspace/hidden-sessions/${encodeURIComponent(sessionId)}`, { method: 'PUT' })
 
+// What /usage shows, as Kiro reports it (the _kiro/account/getUsage
+// extension). Kiro doesn't document this shape, so every field is optional.
+export interface Usage {
+  planName?: string
+  billingCycleReset?: string // a date, e.g. 2027-01-01
+  usageBreakdowns?: {
+    displayName?: string
+    used?: number
+    limit?: number
+    percentage?: number
+    hasLimit?: boolean
+  }[]
+  bonusCredits?: { name?: string; used?: number; total?: number; daysUntilExpiry?: number }[]
+}
+
+export const getUsage = () => request<Usage>('/usage')
+
 export interface DirectoryListing {
   path: string // the listed folder, as an absolute path
   directories: string[] // names of the folders inside it

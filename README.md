@@ -23,6 +23,7 @@ Also:
 - Resume any session stored by Kiro, including ones started in Kiro CLI. Its history is replayed into the chat.
 - Sessions are grouped by folder. Each folder can start a new session or open one of its older sessions, and folders and sessions can be hidden from the sidebar without deleting anything from Kiro. The view is stored in `~/.config/better-kiro/workspace.json` (or under `$XDG_CONFIG_HOME`), so every frontend shows the same folders.
 - New sessions are started from a dialog with folder completion for the working directory.
+- Typing `/` in the message box opens a menu of commands: Kiro's skills and custom agents for the session, and the app's own `/usage`, which shows your plan and credits. App commands are listed in `frontend/src/commands.ts`.
 - Replies stream in as they are written. The view only follows new text if you are already at the bottom.
 - Light and dark themes follow your OS setting.
 - The sidebar can be resized by dragging.
@@ -101,6 +102,7 @@ The server owns the `kiro-cli acp` process. The frontend sends commands as `POST
 | `WS /ws?v=2`                      | The conversations of every session the page subscribes to.       |
 | `POST /permissions/{id}`          | Answer a permission request, optionally with a reason to decline. |
 | `GET /directories?path=`          | List the folders inside a folder, for picking a working directory. |
+| `GET /usage`                      | Your plan and credits, as Kiro reports them.                     |
 | `GET /workspace`                  | The sidebar's folders and hidden sessions.                      |
 | `POST`/`DELETE /workspace/folders` | Add or remove a folder from the sidebar.                       |
 | `PUT`/`DELETE /workspace/hidden-sessions/{id}` | Hide a session from the sidebar, or show it again. |
