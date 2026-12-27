@@ -15,7 +15,7 @@ import NewSessionDialog from './components/NewSessionDialog.tsx'
 import OpenSessionDialog from './components/OpenSessionDialog.tsx'
 import SessionList from './components/SessionList.tsx'
 import SidebarResizer from './components/SidebarResizer.tsx'
-import TabBar from './components/TabBar.tsx'
+import TabBar, { type TabStatus } from './components/TabBar.tsx'
 import { createStreams } from './streams.ts'
 import './App.css'
 
@@ -87,10 +87,14 @@ export default function App() {
 
   const cwdOf = (id: string) => sessions().find((session) => session.id === id)?.cwd
 
+  // Each tab's status comes from its conversation, which stays up to date
+  // in the background, so a tab that needs an answer shows it while hidden.
   const tabs = createMemo(() =>
     openTabs().map((id) => {
       const session = sessions().find((s) => s.id === id)
-      return { id, title: session?.title ?? 'New session', cwd: session?.cwd ?? '' }
+      const chat = streams.streams[id]?.chat
+      const status: TabStatus = chat?.permissions.length ? 'waiting' : chat?.busy ? 'working' : 'idle'
+      return { id, title: session?.title ?? 'New session', cwd: session?.cwd ?? '', status }
     }),
   )
 

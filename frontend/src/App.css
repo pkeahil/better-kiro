@@ -27,6 +27,9 @@
   --color-thought: #7a4fc9;
   --color-thought-subtle: #f4effc;
 
+  /* The "!" drawn on top of --color-warning. */
+  --color-attention-mark: #ffffff;
+
   /* Gray-filled buttons with dark text, such as Open… in the sidebar. */
   --color-neutral-button: #d9dde4;
   --color-neutral-button-hover: #c9ced7;
@@ -54,6 +57,8 @@
 
     --color-thought: #b39cf5;
     --color-thought-subtle: #2a2440;
+
+    --color-attention-mark: #15161a;
 
     /* About as bright as --color-accent, so a gray button next to an accent
        one has the same visual weight. Hover is brighter, for feedback. */
@@ -450,7 +455,9 @@ textarea {
 }
 
 .tab-select-button {
+  display: flex;
   flex: 1;
+  align-items: center;
   align-self: stretch;
   min-width: 0;
   padding: 0 0.25rem 0 0.8rem;
@@ -467,8 +474,38 @@ textarea {
   outline-offset: -2px;
 }
 
+/* The icon before a tab's title: an amber "!" while it waits for an answer,
+   a spinner while it works. Idle tabs show no icon. */
+.tab-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-right: 0.45rem;
+}
+
+.tab-status.waiting {
+  color: var(--color-warning);
+}
+
+.tab-status.working {
+  color: var(--color-accent);
+}
+
+@keyframes tab-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* With "reduce motion" on, the ring stays still. */
+@media (prefers-reduced-motion: no-preference) {
+  .tab-status.working {
+    animation: tab-status-spin 0.9s linear infinite;
+  }
+}
+
 .tab-title {
   display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1106,6 +1143,25 @@ textarea {
   flex-basis: 100%;
   margin: 0;
   font-weight: 500;
+}
+
+/* The tool's name after the title, like the tool calls in the chat. */
+.permission-tool-name {
+  margin-left: 0.5rem;
+  color: var(--color-text-muted);
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+/* The command, on its own row and as wide as the prompt. Long commands
+   scroll inside it instead of making the prompt taller than the screen. */
+.permission-command {
+  flex-basis: 100%;
+  min-width: 0;
+  max-height: 14rem;
+  overflow-y: auto;
+  scrollbar-width: none; /* hidden; scrolling still works */
 }
 
 .permission-option-button {

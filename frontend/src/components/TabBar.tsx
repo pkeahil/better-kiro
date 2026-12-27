@@ -1,10 +1,22 @@
-import { createEffect, For } from 'solid-js'
-import { CloseIcon } from './icons.tsx'
+import { createEffect, For, Show } from 'solid-js'
+import { AttentionIcon, CloseIcon, SpinnerIcon } from './icons.tsx'
+
+// What a tab's session is doing, shown as an icon before its title: an amber
+// "!" while it waits for the user to answer a permission request, a spinner
+// while it works on a prompt, nothing otherwise.
+export type TabStatus = 'waiting' | 'working' | 'idle'
 
 export interface Tab {
   id: string
   title: string
   cwd: string // shown in the tooltip, because titles can repeat across folders
+  status: TabStatus
+}
+
+const STATUS_LABELS: Record<TabStatus, string> = {
+  waiting: 'Waiting for your approval',
+  working: 'Working',
+  idle: '',
 }
 
 interface Props {
@@ -50,6 +62,16 @@ export default function TabBar(props: Props) {
               aria-selected={tab().id === props.activeId ? 'true' : 'false'}
               onClick={() => props.onSelect(tab().id)}
             >
+              <Show when={tab().status !== 'idle'}>
+                <span
+                  class={['tab-status', tab().status]}
+                  role="img"
+                  aria-label={STATUS_LABELS[tab().status]}
+                  title={STATUS_LABELS[tab().status]}
+                >
+                  {tab().status === 'waiting' ? <AttentionIcon /> : <SpinnerIcon />}
+                </span>
+              </Show>
               <span class="tab-title">{tab().title}</span>
             </button>
             <button class="tab-close-button" aria-label={`Close ${tab().title}`} onClick={() => props.onClose(tab().id)}>

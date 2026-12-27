@@ -26,3 +26,20 @@ export const ListIcon = () => <Icon path="M2.5 3.5h9M2.5 7h9M2.5 10.5h9" />
 export const CloseIcon = () => <Icon path="M3.5 3.5l7 7M10.5 3.5l-7 7" />
 
 export const ChevronIcon = () => <Icon path="M5 3l4 4-4 4" />
+
+// A three-quarter ring. The CSS spins it (see .tab-status.working).
+export const SpinnerIcon = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.6" opacity="0.25" />
+    <path d="M6 1.5a4.5 4.5 0 0 1 4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+  </svg>
+)
+
+// A filled circle with "!": something needs the user's attention.
+export const AttentionIcon = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+    <circle cx="6" cy="6" r="6" fill="currentColor" />
+    <path d="M6 3v3.4" stroke="var(--color-attention-mark)" stroke-width="1.6" stroke-linecap="round" />
+    <circle cx="6" cy="8.7" r="0.9" fill="var(--color-attention-mark)" />
+  </svg>
+)

@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { PermissionRequest } from '../chat.ts'
+import ShellCommand from './ShellCommand.tsx'
 
 interface Props {
   request: PermissionRequest
@@ -26,9 +27,29 @@ export default function PermissionPrompt(props: Props) {
     if (option && text) props.onResolve(option.optionId, text)
   }
 
+  // Kiro's title is often the command itself. When the command is shown
+  // below, a title that repeats it is replaced with a question.
+  const title = createMemo(() => {
+    const { title, command } = props.request
+    return command && title.trim() === command.trim() ? 'Run this command?' : title
+  })
+
   return (
     <div class="permission-prompt">
-      <p class="permission-title">{props.request.title}</p>
+      <p class="permission-title">
+        {title()}
+        <Show when={props.request.toolName}>
+          <span class="permission-tool-name">{props.request.toolName}</span>
+        </Show>
+      </p>
+
+      <Show when={props.request.command}>
+        {(command) => (
+          <div class="permission-command">
+            <ShellCommand command={command()} />
+          </div>
+        )}
+      </Show>
 
       <Show
         when={writingReason()}
