@@ -2,7 +2,12 @@
 
 import type { ChatItem } from './chat.ts'
 
-const BASE: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+// Where the API is. The built app is served by the server itself, so it uses
+// the address it was loaded from. During development the page comes from
+// Vite's dev server (port 5173), and the API is the server on port 8000.
+// VITE_API_URL overrides both.
+const BASE: string =
+  import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost:8000' : window.location.origin)
 
 // ACP payloads are defined by the agent and vary by tool, so they stay loosely typed.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

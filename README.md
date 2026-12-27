@@ -35,23 +35,28 @@ Also:
 
 ## Run
 
-In one terminal, start the server on http://127.0.0.1:8000:
-
-```sh
-cd server
-uv sync
-uv run kiro-acp
-```
-
-In another, start the frontend on http://localhost:5173:
+Build the frontend once, then start the server. It serves the app and the API together on http://localhost:8000:
 
 ```sh
 cd frontend
 npm install
-npm run dev
+npm run build
+
+cd ../server
+uv sync
+uv run kiro-acp
 ```
 
-Open http://localhost:5173, create a session or pick one from the sidebar, and send a message.
+Open http://localhost:8000, create a session or pick one from the sidebar, and send a message. Run `npm run build` again after changing the frontend.
+
+### Developing the frontend
+
+For hot reload, run Vite's dev server next to the server and open http://localhost:5173 instead:
+
+```sh
+cd frontend
+npm run dev
+```
 
 ## Configuration
 
@@ -62,10 +67,11 @@ All settings are environment variables and all are optional.
 | `KIRO_CLI_PATH`          | server   | `kiro-cli` on `PATH`    | Path to the `kiro-cli` binary.                                       |
 | `KIRO_ACP_HOST`          | server   | `127.0.0.1`             | Address the server listens on.                                       |
 | `KIRO_ACP_PORT`          | server   | `8000`                  | Port the server listens on.                                          |
-| `KIRO_ACP_CORS_ORIGINS`  | server   | `http://localhost:5173` | Comma-separated frontend origins allowed to call the API.            |
+| `KIRO_ACP_CORS_ORIGINS`  | server   | `http://localhost:5173` | Comma-separated other frontend origins allowed to call the API. The server's own address is always allowed. |
 | `KIRO_ACP_ALLOWED_HOSTS` | server   | `localhost,127.0.0.1`   | Comma-separated `Host` header values the server accepts.             |
+| `KIRO_ACP_FRONTEND_DIR`  | server   | `frontend/dist`         | The built frontend to serve at `/`.                                  |
 | `KIRO_ACP_TOKEN`         | server   | not set                 | If set, every request must send `Authorization: Bearer <token>`.    |
-| `VITE_API_URL`           | frontend | `http://localhost:8000` | Where the frontend finds the server.                                 |
+| `VITE_API_URL`           | frontend | see purpose             | Where the frontend finds the server. The built app uses the address it was loaded from; `npm run dev` uses `http://localhost:8000`. |
 
 ## Security
 

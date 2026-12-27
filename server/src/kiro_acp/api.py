@@ -46,11 +46,20 @@ Protection against web pages and DNS rebinding:
     The same checks apply to the WebSocket handshake. Browsers don't apply
     CORS to WebSockets, so without the Origin check any web page could connect.
 
+The built frontend (``npm run build`` in frontend/) is served at ``/`` by this
+same server, so ``uv run kiro-acp`` is all that's needed to use the app. The
+page then calls the API on the address it was loaded from. If the frontend
+hasn't been built, ``/`` says how to build it.
+
 Environment:
-    KIRO_ACP_CORS_ORIGINS  Comma-separated list of frontend origins allowed to
-                           call the API. Default: http://localhost:5173
+    KIRO_ACP_CORS_ORIGINS  Comma-separated list of other frontend origins
+                           allowed to call the API, such as the Vite dev
+                           server. The server's own addresses are always
+                           allowed. Default: http://localhost:5173
     KIRO_ACP_ALLOWED_HOSTS Comma-separated list of accepted Host header names
                            (without port). Default: localhost,127.0.0.1
+    KIRO_ACP_FRONTEND_DIR  Folder of the built frontend to serve at /.
+                           Default: frontend/dist in this repository
     KIRO_ACP_TOKEN         Optional. If set, every request must send the header
                            ``Authorization: Bearer <token>``. Meant for
                            non-browser clients or a server that is reachable
@@ -82,7 +91,8 @@ from fastapi import (
     WebSocketException,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import HTTPConnection
@@ -244,6 +254,27 @@ async def get_workspace(
     return store
 
 
+# This file is server/src/kiro_acp/api.py, so the repository is three up.
+DEFAULT_FRONTEND_DIR = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+
+NOT_BUILT_PAGE = """<!doctype html>
+<title>Better Kiro</title>
+<p>The frontend hasn't been built yet. To build it, run:</p>
+<pre>cd frontend
+npm install
+npm run build</pre>
+<p>Then reload this page. For development with hot reload, run
+<code>npm run dev</code> in frontend/ and open http://localhost:5173 instead.</p>
+"""
+
+
+def _own_origins(hosts: list[str]) -> list[str]:
+    """The addresses a page served by this server has, for the Origin check.
+    Without them, the server would refuse requests from its own frontend."""
+    port = os.environ.get("KIRO_ACP_PORT", "8000")
+    return [f"http://{host}:{port}" for host in hosts]
+
+
 def create_app(
     manager: SessionManager | None = None,
     workspace: WorkspaceStore | None = None
@@ -265,10 +296,11 @@ def create_app(
     )
     app.state.token = os.environ.get("KIRO_ACP_TOKEN")
     app.state.workspace = workspace or WorkspaceStore()
-    app.state.allowed_origins = _env_list(
-        "KIRO_ACP_CORS_ORIGINS",
-        "http://localhost:5173"
-    )
+    allowed_hosts = _env_list("KIRO_ACP_ALLOWED_HOSTS", "localhost,127.0.0.1")
+    app.state.allowed_origins = [
+        *_own_origins(allowed_hosts),
+        *_env_list("KIRO_ACP_CORS_ORIGINS", "http://localhost:5173"),
+    ]
 
     app.add_middleware(
         CORSMiddleware,
@@ -276,13 +308,7 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.add_middleware(
-        TrustedHostMiddleware,
-        allowed_hosts=_env_list(
-            "KIRO_ACP_ALLOWED_HOSTS",
-            "localhost,127.0.0.1"
-        ),
-    )
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
 
     @app.exception_handler(SessionNotFound)
     @app.exception_handler(PermissionNotFound)
@@ -457,6 +483,23 @@ def create_app(
     ) -> Response:
         manager.resolve_permission(permission_id, body.optionId, body.reason)
         return Response(status_code=204)
+
+    # The frontend, at /. Added last, so the API routes above are matched
+    # first and the files only serve what's left.
+    frontend_dir = Path(
+        os.environ.get("KIRO_ACP_FRONTEND_DIR") or DEFAULT_FRONTEND_DIR
+    )
+    if (frontend_dir / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=frontend_dir, html=True))
+    else:
+        log.warning(
+            "No built frontend in %s, so / only says how to build it.",
+            frontend_dir
+        )
+
+        @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+        async def frontend_not_built() -> str:
+            return NOT_BUILT_PAGE
 
     return app
 
