@@ -1,20 +1,24 @@
 import { Show } from 'solid-js'
-import type { ChatItem } from '../chat.ts'
+import type { ToolItem } from '../chat.ts'
 import ShellCommand from './ShellCommand.tsx'
 import ToolOutput from './ToolOutput.tsx'
+import ToolStatusIcon from './ToolStatusIcon.tsx'
 
-type ToolItem = Extract<ChatItem, { kind: 'tool' }>
-
-const STATUS_ICONS = { pending: '…', in_progress: '…', completed: '✓', failed: '✗' }
+interface Props {
+  tool: ToolItem
+  // Ids of the tool calls waiting for a permission answer.
+  waiting: Set<string>
+}
 
 // A tool call, collapsed to one line: status, title and tool name.
 // Expanded, it shows the command (or the tool's input) and then the output.
-export default function ToolCall(props: { tool: ToolItem }) {
+// Sub-agents are shown by SubagentCard instead.
+export default function ToolCall(props: Props) {
   return (
     <details class={['tool-call', props.tool.status]}>
       <summary class="tool-call-summary">
         <span class="tool-call-chevron" aria-hidden="true">›</span>
-        <span class="tool-call-icon">{STATUS_ICONS[props.tool.status]}</span>
+        <ToolStatusIcon tool={props.tool} waiting={props.waiting.has(props.tool.toolCallId)} />
         <span class="tool-call-title">{props.tool.title}</span>
         <span class="tool-call-separator">·</span>
         <span class="tool-call-name">{props.tool.toolName}</span>

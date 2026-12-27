@@ -19,6 +19,18 @@ count from the start of the whole conversation, so they mean the same thing to
 every frontend whatever it holds.
 * ``permissions``: requests waiting for the user's answer.
 * ``busy``: whether the agent is working on a prompt.
+A sub-agent is one ``tool`` item with ``agentName`` and ``children``: what it
+does is listed in ``children``, in order, instead of as items of their own.
+A child is a ``tool`` item, or a ``thought`` or ``agent`` item with ``text``
+(the sub-agent's own thinking and messages).
+It also has ``explanation`` (why the agent started it, when Kiro says), and
+``startedAt`` and ``endedAt`` (ISO timestamps, when Kiro sends them).
+Kiro marks a sub-agent's tool call with ``_meta.kiro.kind == "agent-subtask"``
+and an ``agentSubtaskId``, and every tool call, thought and message of the
+sub-agent carries the same ``agentSubtaskId``. A change to a child is sent as an update to its
+sub-agent's item. A permission request from a sub-agent's tool names the
+sub-agent (``agentName`` and ``agentToolCallId``).
+
 * ``commands``: the commands Kiro offers in this session (its skills and
   custom agents), each ``{"name", "description", "hint", "type"}``. A command
   is run by sending ``/name`` at the start of a prompt.
@@ -65,8 +77,11 @@ class Conversation:
         self.permissions: list[JSON] = []
         self.busy = False
         self.commands: list[JSON] = []
-        # Where the first item for each tool call is, to find it again fast.
-        self._tool_positions: dict[str, int] = {}
+        # Where each tool call is, to find it again fast: the position of its
+        # item, and its place in that item's children if it is a sub-agent's.
+        self._tool_positions: dict[str, tuple[int, int | None]] = {}
+        # Each sub-agent's item position, by its agentSubtaskId.
+        self._subagents: dict[str, int] = {}
 
     def snapshot_json(self, limit: int = PAGE_SIZE) -> str:
         """The conversation as JSON text, with only its newest ``limit`` items.
@@ -137,10 +152,10 @@ class Conversation:
             return self._append_text("user", update.get("content"))
 
         if kind == "agent_message_chunk":
-            return self._append_text("agent", update.get("content"))
+            return self._append_text("agent", update.get("content"), _subtask_id(update))
 
         if kind == "agent_thought_chunk":
-            return self._append_text("thought", update.get("content"))
+            return self._append_text("thought", update.get("content"), _subtask_id(update))
 
         if kind == "tool_call":
             return self._add_tool_call(update)
@@ -172,16 +187,25 @@ class Conversation:
         self.commands = commands
         return [{"change": "commands", "commands": commands}]
 
-    def _append_text(self, kind: str, content: Any) -> list[JSON]:
+    def _append_text(self, kind: str, content: Any, subtask_id: str | None = None) -> list[JSON]:
         """Message and thought text arrives in pieces. Pieces that arrive one
         after another go into the same item. Anything in between starts a new
-        one."""
+        one. A sub-agent's text goes into the sub-agent's item."""
         if not isinstance(content, dict) or content.get("type") != "text":
             return []
 
         text = content.get("text")
         if not isinstance(text, str):
             return []
+
+        parent = self._subagents.get(subtask_id) if subtask_id else None
+        if parent is not None:
+            children = self.items[parent]["children"]
+            if children and children[-1]["kind"] == kind:
+                children[-1]["text"] += text
+            else:
+                children.append({"kind": kind, "text": text})
+            return [self._updated(parent)]
 
         if self.items and self.items[-1]["kind"] == kind:
             self.items[-1]["text"] += text
@@ -198,6 +222,8 @@ class Conversation:
         status = update.get("status")
         raw_input = update.get("rawInput")
         command = raw_input.get("command") if isinstance(raw_input, dict) else None
+        kiro = (update.get("_meta") or {}).get("kiro") or {}
+        subtask_id = kiro.get("agentSubtaskId")
 
         item: JSON = {
             "kind": "tool",
@@ -212,17 +238,40 @@ class Conversation:
             item["input"] = raw_input  # other tools show their raw input
 
         tool_call_id = item["toolCallId"]
+
+        # A tool call made by a sub-agent goes into the sub-agent's item.
+        parent = self._subagents.get(subtask_id) if kiro.get("kind") != "agent-subtask" else None
+        if parent is not None:
+            children = self.items[parent]["children"]
+            if isinstance(tool_call_id, str):
+                self._tool_positions.setdefault(tool_call_id, (parent, len(children)))
+            children.append(item)
+            return [self._updated(parent)]
+
+        if kiro.get("kind") == "agent-subtask":
+            item["agentName"] = _agent_name(item["title"])
+            item["children"] = []
+            explanation = raw_input.get("explanation") if isinstance(raw_input, dict) else None
+            if isinstance(explanation, str) and explanation.strip():
+                item["explanation"] = explanation.strip()
+            if isinstance(kiro.get("timestamp"), str):
+                item["startedAt"] = kiro["timestamp"]
+            if isinstance(subtask_id, str):
+                self._subagents[subtask_id] = len(self.items)
+
         if isinstance(tool_call_id, str):
-            self._tool_positions.setdefault(tool_call_id, len(self.items))
+            self._tool_positions.setdefault(tool_call_id, (len(self.items), None))
 
         return self._add_item(item)
 
     def _update_tool_call(self, update: JSON) -> list[JSON]:
-        position = self._tool_positions.get(update.get("toolCallId"))
-        if position is None:
+        place = self._tool_positions.get(update.get("toolCallId"))
+        if place is None:
             return []
 
+        position, child = place
         item = self.items[position]
+        target = item if child is None else item["children"][child]
         fields: JSON = {}
 
         if update.get("status"):
@@ -234,11 +283,26 @@ class Conversation:
         if output is not None:
             fields["output"] = output
 
+        # When a sub-agent finishes, note the time, to show how long it took.
+        timestamp = ((update.get("_meta") or {}).get("kiro") or {}).get("timestamp")
+        finished = fields.get("status") in ("completed", "failed")
+        if "children" in target and finished and isinstance(timestamp, str):
+            fields["endedAt"] = timestamp
+
         if not fields:
             return []
 
-        item.update(fields)
-        return [{"change": "item_updated", "index": position, "item": dict(item)}]
+        target.update(fields)
+        return [self._updated(position)]
+
+    def _updated(self, position: int) -> JSON:
+        """An item_updated change with a copy of the item, children included,
+        as it is now."""
+        return {
+            "change": "item_updated",
+            "index": position,
+            "item": json.loads(json.dumps(self.items[position])),
+        }
 
     # ---- the rest --------------------------------------------------------
 
@@ -246,7 +310,7 @@ class Conversation:
         self.items.append(item)
         # The change gets its own copy. The stored item keeps changing as
         # text arrives, and the change must say what it was at this moment.
-        return [{"change": "item_added", "item": dict(item)}]
+        return [{"change": "item_added", "item": json.loads(json.dumps(item))}]
 
     def _set_busy(self, busy: bool) -> list[JSON]:
         if self.busy == busy:
@@ -268,6 +332,27 @@ class Conversation:
             permission["toolName"] = data["toolName"]
         if data.get("command"):
             permission["command"] = data["command"]
+
+        # Which tool call it is for, and which sub-agent asks, if one does.
+        # Kiro names the sub-agent in requester.subagent. If it doesn't, the
+        # tool call's place in a sub-agent's item says the same.
+        tool_call_id = tool_call.get("toolCallId")
+        if isinstance(tool_call_id, str):
+            permission["toolCallId"] = tool_call_id
+
+        subagent = (data.get("requester") or {}).get("subagent") or {}
+        position = self._subagents.get(subagent.get("agentSubtaskId"))
+        if position is None and isinstance(tool_call_id, str):
+            place = self._tool_positions.get(tool_call_id)
+            if place and place[1] is not None:
+                position = place[0]
+
+        if position is not None:
+            agent = self.items[position]
+            permission["agentName"] = subagent.get("agentName") or agent.get("agentName")
+            permission["agentToolCallId"] = agent.get("toolCallId")
+        elif subagent.get("agentName"):
+            permission["agentName"] = subagent["agentName"]
 
         self.permissions.append(permission)
         return [{"change": "permission_added", "permission": dict(permission)}]
@@ -291,6 +376,18 @@ def _tool_name(update: JSON) -> str:
     if match:
         return match.group(1)
     return update.get("kind") or "tool"
+
+
+def _subtask_id(update: JSON) -> str | None:
+    """The agentSubtaskId Kiro puts on everything a sub-agent does."""
+    value = ((update.get("_meta") or {}).get("kiro") or {}).get("agentSubtaskId")
+    return value if isinstance(value, str) else None
+
+
+def _agent_name(title: str) -> str:
+    """Kiro titles a sub-agent's call "Sub-agent: <name>"."""
+    prefix = "Sub-agent:"
+    return title[len(prefix):].strip() if title.startswith(prefix) else title
 
 
 def _tool_output(update: JSON) -> str | None:

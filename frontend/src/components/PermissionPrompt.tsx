@@ -7,6 +7,8 @@ interface Props {
   // optionId is null when the user cancels. reason is set when the user
   // declines with "Deny with reason…".
   onResolve: (optionId: string | null, reason?: string) => void
+  // Shown inside the list of several requests, without its own frame.
+  inline?: boolean
 }
 
 // Asks the user to approve or reject a tool call.
@@ -35,13 +37,17 @@ export default function PermissionPrompt(props: Props) {
   })
 
   return (
-    <div class="permission-prompt">
+    <div class={props.inline ? 'permission-prompt-inline' : 'permission-prompt'}>
       <p class="permission-title">
         {title()}
         <Show when={props.request.toolName}>
           <span class="permission-tool-name">{props.request.toolName}</span>
         </Show>
       </p>
+
+      <Show when={props.request.agentName}>
+        {(name) => <p class="permission-agent">Requested by sub-agent {name()}</p>}
+      </Show>
 
       <Show when={props.request.command}>
         {(command) => (

@@ -984,20 +984,45 @@ textarea {
   transition: transform 0.15s ease;
 }
 
-.tool-call[open] .tool-call-chevron {
+/* ">": only this call's own summary, not those of calls nested inside it. */
+.tool-call[open] > .tool-call-summary .tool-call-chevron {
   transform: rotate(90deg);
 }
 
+/* The icon carries the call's own status (or "waiting"), so a call nested in
+   a sub-agent is colored by its own status, not its parent's. */
 .tool-call-icon {
-  color: var(--color-warning);
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--color-warning); /* pending */
 }
 
-.tool-call.completed .tool-call-icon {
+.tool-call-icon.in_progress {
+  color: var(--color-accent);
+}
+
+.tool-call-icon.completed {
   color: var(--color-success);
 }
 
-.tool-call.failed .tool-call-icon {
+.tool-call-icon.failed {
   color: var(--color-danger);
+}
+
+.tool-call-icon.waiting {
+  color: var(--color-warning);
+}
+
+.tool-call-spinner {
+  display: inline-flex;
+}
+
+/* With "reduce motion" on, the ring stays still. */
+@media (prefers-reduced-motion: no-preference) {
+  .tool-call-spinner {
+    animation: tab-status-spin 0.9s linear infinite;
+  }
 }
 
 .tool-call-title {
@@ -1058,6 +1083,188 @@ textarea {
   font-family: ui-monospace, monospace;
   font-size: 0.8rem;
   line-height: 1.5;
+}
+
+/* ---- Sub-agents (src/components/SubagentCard.tsx) ----
+   Like a tool call: one line until opened, then a card. */
+
+.subagent {
+  max-width: 48rem;
+  min-width: 0;
+  color: var(--color-text-muted);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.subagent[open] {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.subagent-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 8px;
+  list-style: none; /* hides the browser's triangle; .subagent-chevron replaces it */
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s;
+}
+
+.subagent-summary::-webkit-details-marker {
+  display: none; /* Safari's version of the triangle */
+}
+
+.subagent-summary:hover {
+  background: var(--color-surface-hover);
+}
+
+.subagent-summary:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.subagent-chevron {
+  display: inline-block;
+  width: 0.8rem;
+  font-size: 1.1rem;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.subagent[open] > .subagent-summary .subagent-chevron {
+  transform: rotate(90deg);
+}
+
+/* Why the agent started it. Cut with "…" so the details after it stay. */
+.subagent-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-name {
+  flex-shrink: 0;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+}
+
+.subagent-meta {
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* What a running sub-agent is doing now. */
+.subagent-activity {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-accent);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-body {
+  padding: 0 0.75rem 0.75rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .subagent-body {
+    animation: collapsible-open 0.18s ease-out;
+  }
+}
+
+/* Report | Tool calls | Task: one shown at a time. */
+.subagent-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 0.6rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.subagent-tab {
+  margin-bottom: -1px; /* the active tab's line sits on the row's border */
+  padding: 0.4rem 0.7rem;
+  background: none;
+  color: var(--color-text-muted);
+  border: none;
+  border-bottom: 2px solid transparent;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.subagent-tab:hover {
+  color: var(--color-text);
+}
+
+.subagent-tab.active {
+  color: var(--color-text);
+  border-bottom-color: var(--color-accent);
+}
+
+.subagent-tab:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.subagent-panel {
+  min-width: 0;
+}
+
+.subagent-report {
+  padding: 0.5rem 0.7rem;
+  background: var(--color-background);
+  border-left: 2px solid var(--color-border);
+  border-radius: 4px;
+  color: var(--color-text);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Everything the sub-agent did, in order. */
+.subagent-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+/* A sub-agent's own message: plain text, smaller than the agent's replies in
+   the chat, so it reads as part of the card. */
+.subagent-message {
+  padding: 0.1rem 0.2rem;
+  color: var(--color-text);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.subagent-task {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  background: var(--color-background);
+  border-left: 2px solid var(--color-accent);
+  border-radius: 4px;
+  color: var(--color-text);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.subagent-empty {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-style: italic;
 }
 
 /* ---- Tool output (src/components/ToolOutput.tsx) ----
@@ -1146,6 +1353,14 @@ textarea {
 }
 
 /* The tool's name after the title, like the tool calls in the chat. */
+/* Who is asking, when it is a sub-agent and not the main agent. */
+.permission-agent {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
 .permission-tool-name {
   margin-left: 0.5rem;
   color: var(--color-text-muted);
@@ -1250,6 +1465,176 @@ textarea {
 
 .permission-cancel-button:hover {
   color: var(--color-text);
+}
+
+/* ---- Several pending requests (src/components/PermissionList.tsx) ----
+   One compact row per request. Long lists scroll; the buttons stay below. */
+
+.permission-list {
+  margin: 0 1.25rem;
+  padding: 0.75rem 0.85rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-accent);
+  border-radius: 8px;
+}
+
+.permission-list-title {
+  margin: 0 0 0.5rem;
+  font-weight: 500;
+}
+
+.permission-list-rows {
+  max-height: 18rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  scrollbar-width: none; /* hidden; scrolling still works */
+  list-style: none;
+}
+
+.permission-row {
+  border-top: 1px solid var(--color-border);
+}
+
+.permission-row:first-child {
+  border-top: none;
+}
+
+.permission-row-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.25rem;
+}
+
+/* The row itself: click to see the full request. */
+.permission-row-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.35rem 0.4rem;
+  background: none;
+  color: var(--color-text);
+  border: none;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.permission-row-toggle:hover {
+  background: var(--color-surface-hover);
+}
+
+.permission-row-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.permission-row-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--color-warning);
+}
+
+.permission-row-title {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A one-line preview of the command, cut with "…". */
+.permission-row-command {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.permission-row-allow-button {
+  flex-shrink: 0;
+  padding: 0.25rem 0.7rem;
+  background: var(--color-accent-subtle);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.permission-row-allow-button:hover {
+  border-color: var(--color-accent);
+}
+
+.permission-row-deny-button {
+  flex-shrink: 0;
+  padding: 0.25rem 0.7rem;
+  background: none;
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.permission-row-deny-button:hover {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.permission-row-detail {
+  padding: 0.25rem 0 0.6rem 1.6rem;
+}
+
+/* The full prompt for an opened row: the same layout as .permission-prompt,
+   without its frame, since the list already has one. */
+.permission-prompt-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.permission-list-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.permission-list-allow-all-button {
+  padding: 0.35rem 0.9rem;
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  border: 1px solid var(--color-accent);
+  border-radius: 6px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.permission-list-allow-all-button:hover {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+}
+
+.permission-list-deny-all-button {
+  padding: 0.35rem 0.9rem;
+  background: none;
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.permission-list-deny-all-button:hover {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
 }
 
 /* ---- Composer ---- */

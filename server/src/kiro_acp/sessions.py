@@ -395,6 +395,8 @@ class SessionManager:
             "options": params.get("options", []),
             "toolName": kiro.get("toolId"),
             "command": kiro.get("command"),
+            # Who asks: the session, and the sub-agent if one does.
+            "requester": kiro.get("requester"),
         })
 
         try:

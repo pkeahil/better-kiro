@@ -23,6 +23,7 @@ Also:
 - Resume any session stored by Kiro, including ones started in Kiro CLI. Its history is replayed into the chat.
 - Sessions are grouped by folder. Each folder can start a new session or open one of its older sessions, and folders and sessions can be hidden from the sidebar without deleting anything from Kiro. The view is stored in `~/.config/better-kiro/workspace.json` (or under `$XDG_CONFIG_HOME`), so every frontend shows the same folders.
 - New sessions are started from a dialog with folder completion for the working directory.
+- Sub-agents show as one tool call with their own tool calls nested inside, a live "now: …" line while they work, and their final report. A sub-agent's permission request says which sub-agent is asking.
 - Typing `/` in the message box opens a menu of commands: Kiro's skills and custom agents for the session, and the app's own `/usage`, which shows your plan and credits. App commands are listed in `frontend/src/commands.ts`.
 - Replies stream in as they are written. The view only follows new text if you are already at the bottom.
 - Light and dark themes follow your OS setting.

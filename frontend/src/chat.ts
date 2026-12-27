@@ -6,6 +6,12 @@ import type { Payload } from './api.ts'
 
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 
+// A sub-agent's own thinking or message, in its card.
+export interface SubagentText {
+  kind: 'agent' | 'thought'
+  text: string
+}
+
 export interface ToolItem {
   kind: 'tool'
   toolCallId: string
@@ -15,6 +21,12 @@ export interface ToolItem {
   command?: string // set for shell commands
   input?: Payload // the tool's raw input, for tools that aren't shell commands
   output?: string // set when the tool finishes
+  // Set for a sub-agent: its name, and what it has done so far, in order.
+  agentName?: string
+  children?: (ToolItem | SubagentText)[]
+  explanation?: string // why the agent started it, when Kiro says
+  startedAt?: string // ISO timestamps, to show how long it took
+  endedAt?: string
 }
 
 export type ChatItem =
@@ -36,6 +48,10 @@ export interface PermissionRequest {
   options: PermissionOption[]
   toolName?: string // the tool the agent wants to use, when Kiro says
   command?: string // the shell command it is about to run, when Kiro says
+  toolCallId?: string // the tool call it is for
+  // Set when a sub-agent's tool call asks: the sub-agent's name and its call.
+  agentName?: string
+  agentToolCallId?: string
 }
 
 // A command Kiro offers in a session: one of its skills or custom agents.

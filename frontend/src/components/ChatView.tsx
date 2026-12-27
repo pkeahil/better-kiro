@@ -1,4 +1,4 @@
-import { createEffect, createSignal, flush, For, onSettled, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from 'solid-js'
 import { cancelTurn, resolvePermission, sendPrompt } from '../api.ts'
 import type { AppDialog } from '../commands.ts'
 import type { ConnectionStatus } from '../gateway.ts'
@@ -6,7 +6,7 @@ import type { SessionStream } from '../streams.ts'
 import ChatHeader from './ChatHeader.tsx'
 import ChatItem from './ChatItem.tsx'
 import Composer from './Composer.tsx'
-import PermissionPrompt from './PermissionPrompt.tsx'
+import PermissionList from './PermissionList.tsx'
 import UsageDialog from './UsageDialog.tsx'
 
 interface Props {
@@ -39,6 +39,17 @@ export default function ChatView(props: Props) {
   const [loadingIsSlow, setLoadingIsSlow] = createSignal(false)
   // A dialog opened by one of the app's commands, such as /usage.
   const [dialog, setDialog] = createSignal<AppDialog | null>(null)
+
+  // The tool calls waiting for a permission answer, and the sub-agents whose
+  // calls they are, so both show the "waiting" icon.
+  const waiting = createMemo(() => {
+    const ids = new Set<string>()
+    for (const permission of props.stream.chat.permissions) {
+      if (permission.toolCallId) ids.add(permission.toolCallId)
+      if (permission.agentToolCallId) ids.add(permission.agentToolCallId)
+    }
+    return ids
+  })
   let messagesEl: HTMLDivElement | undefined
 
   // Whether the user is at the bottom of the messages. Updated on every scroll.
@@ -132,25 +143,19 @@ export default function ChatView(props: Props) {
         <Show when={props.stream.chat.start > 0}>
           <p class="chat-older">{props.stream.loadingOlder ? 'Loading earlier messages…' : ''}</p>
         </Show>
-        <For each={props.stream.chat.items}>{(item) => <ChatItem item={item} />}</For>
+        <For each={props.stream.chat.items}>{(item) => <ChatItem item={item} waiting={waiting()} />}</For>
       </div>
 
       <Show when={!props.stream.ready && loadingIsSlow()}>
         <p class="chat-loading">Loading conversation…</p>
       </Show>
 
-      {/* keyed: each request gets a fresh prompt, so a half-written reason
-          doesn't carry over to the next request. */}
-      <Show when={props.stream.chat.permissions[0]} keyed>
-        {(request) => (
-          <PermissionPrompt
-            request={request}
-            onResolve={(optionId, reason) =>
-              props.run(() => resolvePermission(request.permissionId, optionId, reason))
-            }
-          />
-        )}
-      </Show>
+      <PermissionList
+        requests={props.stream.chat.permissions}
+        onResolve={(permissionId, optionId, reason) =>
+          props.run(() => resolvePermission(permissionId, optionId, reason))
+        }
+      />
 
       <Show when={dialog() === 'usage'}>
         <UsageDialog onClose={() => setDialog(null)} />
