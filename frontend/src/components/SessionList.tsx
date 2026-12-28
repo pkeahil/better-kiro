@@ -3,13 +3,13 @@ import type { SessionInfo, Workspace } from '../api.ts'
 import { groupSessions } from '../workspace.ts'
 import FolderGroup from './FolderGroup.tsx'
 
-interface Props {
+export interface SessionListProps {
   sessions: SessionInfo[]
   workspace: Workspace
   currentId: string | null
   onSelect: (id: string) => void
   onHideSession: (id: string) => void
-  // folder is undefined for the global buttons.
+  // folder is undefined for the sidebar's global buttons.
   onNewSession: (folder?: string) => void
   onOpenSession: (folder?: string) => void
   onRemoveFolder: (folder: string) => void
@@ -27,8 +27,9 @@ function savedCollapsed(): Set<string> {
   }
 }
 
-// The sidebar: buttons to start or open a session, then one group per folder.
-export default function SessionList(props: Props) {
+// One group per folder, each with its sessions. This part of the sidebar
+// scrolls.
+export default function SessionList(props: SessionListProps) {
   const [collapsed, setCollapsed] = createSignal(savedCollapsed())
 
   // Re-render the "time ago" labels every minute.
@@ -49,41 +50,29 @@ export default function SessionList(props: Props) {
   }
 
   return (
-    <aside class="sidebar">
-      <h1 class="sidebar-title">Better Kiro</h1>
-      <div class="sidebar-actions">
-        <button class="new-session-button" onClick={() => props.onNewSession()}>
-          New session
-        </button>
-        <button class="open-session-button" onClick={() => props.onOpenSession()}>
-          Open…
-        </button>
-      </div>
-
-      <Show
-        when={groups().length > 0}
-        fallback={<p class="sidebar-empty">No folders yet. Start or open a session to add one.</p>}
-      >
-        <ul class="folder-list">
-          {/* Keyed by path, so a folder keeps its component when the list changes. */}
-          <For each={groups()} keyed={(group) => group.folder}>
-            {(group) => (
-              <FolderGroup
-                group={group()}
-                collapsed={collapsed().has(group().folder)}
-                currentId={props.currentId}
-                now={now()}
-                onToggle={() => toggle(group().folder)}
-                onSelectSession={props.onSelect}
-                onHideSession={props.onHideSession}
-                onNewSession={() => props.onNewSession(group().folder)}
-                onOpenSession={() => props.onOpenSession(group().folder)}
-                onRemove={() => props.onRemoveFolder(group().folder)}
-              />
-            )}
-          </For>
-        </ul>
-      </Show>
-    </aside>
+    <Show
+      when={groups().length > 0}
+      fallback={<p class="sidebar-empty">No folders yet. Start or open a session to add one.</p>}
+    >
+      <ul class="folder-list">
+        {/* Keyed by path, so a folder keeps its component when the list changes. */}
+        <For each={groups()} keyed={(group) => group.folder}>
+          {(group) => (
+            <FolderGroup
+              group={group()}
+              collapsed={collapsed().has(group().folder)}
+              currentId={props.currentId}
+              now={now()}
+              onToggle={() => toggle(group().folder)}
+              onSelectSession={props.onSelect}
+              onHideSession={props.onHideSession}
+              onNewSession={() => props.onNewSession(group().folder)}
+              onOpenSession={() => props.onOpenSession(group().folder)}
+              onRemove={() => props.onRemoveFolder(group().folder)}
+            />
+          )}
+        </For>
+      </ul>
+    </Show>
   )
 }

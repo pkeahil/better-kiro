@@ -13,9 +13,10 @@ import {
 import ChatView from './components/ChatView.tsx'
 import NewSessionDialog from './components/NewSessionDialog.tsx'
 import OpenSessionDialog from './components/OpenSessionDialog.tsx'
-import SessionList from './components/SessionList.tsx'
+import Sidebar from './components/Sidebar.tsx'
 import SidebarResizer from './components/SidebarResizer.tsx'
 import TabBar, { type TabStatus } from './components/TabBar.tsx'
+import UsageDialog from './components/UsageDialog.tsx'
 import { createStreams } from './streams.ts'
 import './App.css'
 
@@ -45,7 +46,11 @@ function savedTabs(): { tabs: string[]; active: string | null } {
 
 // Which dialog is open, if any. folder is set when it was opened from a
 // folder in the sidebar, and unset for the global buttons.
-type OpenDialog = { kind: 'new'; folder?: string } | { kind: 'open'; folder?: string } | null
+type OpenDialog =
+  | { kind: 'new'; folder?: string }
+  | { kind: 'open'; folder?: string }
+  | { kind: 'usage' }
+  | null
 
 export default function App() {
   const [sessions, setSessions] = createSignal<SessionInfo[]>([])
@@ -57,6 +62,15 @@ export default function App() {
   const [activeId, setActiveId] = createSignal<string | null>(null)
   const [error, setError] = createSignal<string | null>(null)
   const [dialog, setDialog] = createSignal<OpenDialog>(null)
+  // The open dialog, if it is of that kind, typed as that kind.
+  const newDialog = () => {
+    const open = dialog()
+    return open?.kind === 'new' ? open : undefined
+  }
+  const openDialog = () => {
+    const open = dialog()
+    return open?.kind === 'open' ? open : undefined
+  }
   const [sidebarWidth, setSidebarWidth] = createSignal(savedSidebarWidth())
 
   const resizeSidebar = (width: number) => {
@@ -190,7 +204,7 @@ export default function App() {
 
   return (
     <div class="app" style={{ '--sidebar-width': `${sidebarWidth()}px` }}>
-      <SessionList
+      <Sidebar
         sessions={sessions()}
         workspace={workspace()}
         currentId={activeId()}
@@ -203,6 +217,7 @@ export default function App() {
         }
         onNewSession={(folder) => setDialog({ kind: 'new', folder })}
         onOpenSession={showOpenDialog}
+        onShowUsage={() => setDialog({ kind: 'usage' })}
         onRemoveFolder={(folder) =>
           run(async () => {
             setWorkspace(await removeFolder(folder))
@@ -247,12 +262,12 @@ export default function App() {
 
       {/* Dialogs are mounted only while open, so each one starts fresh. */}
       <Switch>
-        <Match when={dialog()?.kind === 'new' && dialog()}>
+        <Match when={newDialog()}>
           {(open) => (
             <NewSessionDialog folder={open().folder} onCreate={createNewSession} onClose={() => setDialog(null)} />
           )}
         </Match>
-        <Match when={dialog()?.kind === 'open' && dialog()}>
+        <Match when={openDialog()}>
           {(open) => (
             <OpenSessionDialog
               folder={open().folder}
@@ -265,6 +280,9 @@ export default function App() {
               onClose={() => setDialog(null)}
             />
           )}
+        </Match>
+        <Match when={dialog()?.kind === 'usage'}>
+          <UsageDialog onClose={() => setDialog(null)} />
         </Match>
       </Switch>
     </div>
