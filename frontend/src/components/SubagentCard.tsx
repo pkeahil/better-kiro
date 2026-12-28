@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show, type Element } from 'solid-js'
 import type { SubagentText, ToolItem } from '../chat.ts'
 import { renderMarkdown } from '../markdown.ts'
-import ToolCallRow from './ToolCallRow.tsx'
+import ToolCall from './ToolCall.tsx'
 import ToolStatusIcon from './ToolStatusIcon.tsx'
 
 interface Props {
@@ -143,7 +143,7 @@ export default function SubagentCard(props: Props) {
                     when={child.kind === 'tool' ? (child as ToolItem) : null}
                     fallback={<SubagentTextView text={child as SubagentText} />}
                   >
-                    {(tool) => <ToolCallRow tool={tool()} waiting={props.waiting} />}
+                    {(tool) => <ToolCall tool={tool()} waiting={props.waiting} />}
                   </Show>
                 )}
               </For>

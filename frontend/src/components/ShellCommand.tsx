@@ -3,7 +3,7 @@ import { formatCommand } from '../shell.ts'
 
 // Shows a shell command split over several lines for readability.
 // Until the formatted version is ready, the command is shown as it came.
-// plain: without the box, for the flat tool call rows in a sub-agent's card.
+// plain: without the box, for tool call rows (ToolCall.tsx).
 export default function ShellCommand(props: { command: string; plain?: boolean }) {
   const formatted = createMemo(() => formatCommand(props.command))
   const className = () => (props.plain ? 'shell-command-plain' : 'shell-command')

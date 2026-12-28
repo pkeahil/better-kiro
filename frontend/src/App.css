@@ -1006,35 +1006,30 @@ textarea {
   border: 1px solid var(--color-border);
 }
 
-/* ---- Tool calls ---- */
+/* ---- Tool calls (src/components/ToolCall.tsx) ----
+   One flat row each, in the chat and in a sub-agent's activity. Opened, the
+   command and output sit beside one thin line, like a terminal. */
 
-/* Tool calls are the quietest items: one muted line until expanded. When
-   open, they get a card so the expanded content is clearly grouped. */
 .tool-call {
-  max-width: 48rem;
+  max-width: 48rem; /* as wide as the messages */
   min-width: 0;
   color: var(--color-text-muted);
-  border: 1px solid transparent;
-  border-radius: 8px;
   font-size: var(--text-md);
-}
-
-.tool-call[open] {
-  background: var(--color-surface);
-  border-color: var(--color-border);
 }
 
 .tool-call-summary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 2.25rem;
-  padding: var(--space-2) var(--space-3);
-  border-radius: 8px;
-  list-style: none; /* hides the browser's triangle; .tool-call-chevron replaces it */
+  min-height: 1.75rem;
+  /* Pulled out by its own padding, so the icon sits on the body's edge and
+     the hover background still has room around it. */
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border-radius: 6px;
+  list-style: none; /* hides the browser's triangle; rows have no chevron */
   cursor: pointer;
   user-select: none;
-  transition: background 0.15s;
 }
 
 .tool-call-summary::-webkit-details-marker {
@@ -1045,34 +1040,91 @@ textarea {
   background: var(--color-surface-hover);
 }
 
-/* When the card is open, a line under its header separates it from the
-   body, the same as a sub-agent's card. */
-.tool-call[open] > .tool-call-summary {
-  border-bottom: 1px solid var(--color-border);
-  border-radius: 8px 8px 0 0;
-}
-
 .tool-call-summary:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
 
-.tool-call-chevron {
-  display: inline-block;
-  width: 0.75rem; /* the same slot as the status icon, so columns line up */
-  font-size: 1.1rem;
-  line-height: 1;
-  text-align: center;
-  transition: transform 0.15s ease;
+.tool-call-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* ">": only this call's own summary, not those of calls nested inside it. */
-.tool-call[open] > .tool-call-summary .tool-call-chevron {
-  transform: rotate(90deg);
+/* The "·" between the title and the tool's name, as in sub-agent cards. */
+.tool-call-separator {
+  flex-shrink: 0;
 }
 
-/* The icon carries the call's own status (or "waiting"), so a call nested in
-   a sub-agent is colored by its own status, not its parent's. */
+.tool-call-name {
+  flex-shrink: 0;
+  font-family: ui-monospace, monospace;
+  font-size: var(--text-sm);
+  opacity: 0.75;
+}
+
+/* The command, what it printed and the exit code, behind a thin line,
+   indented to the title: the icon's width plus the row's gap. */
+.tool-call-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 var(--space-2) calc(0.75rem + var(--space-2));
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-left: 2px solid var(--color-border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tool-call-body {
+    animation: collapsible-open 0.18s ease-out;
+  }
+}
+
+/* About a line of space below the command, so it's easy to see where the
+   output starts. */
+.tool-call-command {
+  display: flex;
+  align-self: stretch;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-bottom: var(--space-2);
+}
+
+/* "exit 0" after the output; red when the command failed. */
+.tool-call-exit {
+  color: var(--color-text-muted);
+  font-family: ui-monospace, monospace;
+  font-size: var(--text-sm);
+}
+
+.tool-call-exit.failed {
+  color: var(--color-danger);
+}
+
+.tool-call-prompt {
+  flex-shrink: 0;
+  color: var(--color-accent);
+  font-family: ui-monospace, monospace;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  user-select: none; /* copying the command shouldn't copy the "$" */
+}
+
+.tool-call-input {
+  margin: 0;
+  overflow-x: auto;
+  scrollbar-width: none; /* hidden; scrolling still works */
+  color: var(--color-text);
+  font-family: ui-monospace, monospace;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+/* The status before a tool call's title (src/components/ToolStatusIcon.tsx).
+   Sub-agent cards use it too. */
 .tool-call-icon {
   display: inline-flex;
   flex-shrink: 0;
@@ -1107,66 +1159,6 @@ textarea {
   .tool-call-spinner {
     animation: tab-status-spin 0.9s linear infinite;
   }
-}
-
-.tool-call-title {
-  overflow: hidden;
-  color: var(--color-text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tool-call-separator {
-  flex-shrink: 0;
-}
-
-.tool-call-name {
-  flex-shrink: 0;
-  font-family: ui-monospace, monospace;
-  font-size: var(--text-sm);
-}
-
-.tool-call-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3) var(--space-3); /* space below the header's line */
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .tool-call-body {
-    animation: collapsible-open 0.18s ease-out;
-  }
-}
-
-.tool-call-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.tool-call-section-label {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.tool-call-input {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  overflow-x: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
-  background: var(--color-background);
-  border-left: 2px solid var(--color-accent);
-  border-radius: 4px;
-  color: var(--color-text);
-  font-family: ui-monospace, monospace;
-  font-size: var(--text-sm);
-  line-height: 1.5;
 }
 
 /* ---- Sub-agents (src/components/SubagentCard.tsx) ----
@@ -1209,7 +1201,7 @@ textarea {
 
 /* When the card is open, a line under its header separates it from the
    body. Only the top corners stay rounded, so the line meets the card's
-   edges. Tool call cards in the chat do the same (.tool-call-summary). */
+   edges. */
 .subagent[open] > .subagent-summary {
   border-bottom: 1px solid var(--color-border);
   border-radius: 8px 8px 0 0;
@@ -1242,7 +1234,7 @@ textarea {
   white-space: nowrap;
 }
 
-/* The "·" between the title and the details, as on tool call cards. */
+/* The "·" between the title and the details, as in tool call rows. */
 .subagent-separator {
   flex-shrink: 0;
 }
@@ -1385,122 +1377,6 @@ textarea {
   font-style: italic;
 }
 
-/* ---- Tool call rows inside a sub-agent's card (src/components/ToolCallRow.tsx) ----
-   Flat: no card of their own. Opened, the command and output sit beside one
-   thin line, like a terminal. */
-
-.tool-call-row {
-  min-width: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-md);
-}
-
-.tool-call-row-summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 1.75rem;
-  /* Pulled out by its own padding, so the icon sits on the body's edge and
-     the hover background still has room around it. */
-  margin-inline: calc(-1 * var(--space-2));
-  padding: var(--space-1) var(--space-2);
-  border-radius: 6px;
-  list-style: none; /* hides the browser's triangle; rows have no chevron */
-  cursor: pointer;
-  user-select: none;
-}
-
-.tool-call-row-summary::-webkit-details-marker {
-  display: none; /* Safari's version of the triangle */
-}
-
-.tool-call-row-summary:hover {
-  background: var(--color-surface-hover);
-}
-
-.tool-call-row-summary:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
-}
-
-.tool-call-row-title {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The "·" between the title and the tool's name, as on tool call cards. */
-.tool-call-row-separator {
-  flex-shrink: 0;
-}
-
-.tool-call-row-name {
-  flex-shrink: 0;
-  font-family: ui-monospace, monospace;
-  font-size: var(--text-sm);
-  opacity: 0.75;
-}
-
-/* The command, what it printed and the exit code, behind a thin line,
-   indented to the title: the icon's width plus the row's gap. */
-.tool-call-row-body {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  margin: var(--space-1) 0 var(--space-2) calc(0.75rem + var(--space-2));
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 2px solid var(--color-border);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .tool-call-row-body {
-    animation: collapsible-open 0.18s ease-out;
-  }
-}
-
-/* About a line of space below the command, so it's easy to see where the
-   output starts. */
-.tool-call-row-command {
-  display: flex;
-  align-self: stretch;
-  gap: var(--space-2);
-  min-width: 0;
-  margin-bottom: var(--space-2);
-}
-
-/* "exit 0" after the output; red when the command failed. */
-.tool-call-row-exit {
-  color: var(--color-text-muted);
-  font-family: ui-monospace, monospace;
-  font-size: var(--text-sm);
-}
-
-.tool-call-row-exit.failed {
-  color: var(--color-danger);
-}
-
-.tool-call-row-prompt {
-  flex-shrink: 0;
-  color: var(--color-accent);
-  font-family: ui-monospace, monospace;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  user-select: none; /* copying the command shouldn't copy the "$" */
-}
-
-.tool-call-row-input {
-  margin: 0;
-  overflow-x: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
-  color: var(--color-text);
-  font-family: ui-monospace, monospace;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-
 /* ShellCommand without its box. */
 .shell-command-plain {
   min-width: 0;
@@ -1514,22 +1390,7 @@ textarea {
   white-space: pre;
 }
 
-/* ToolOutput without its box. Muted, so it reads as what the command printed. */
-.tool-output-plain-text {
-  align-self: stretch;
-  margin: 0;
-  overflow-x: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
-  color: var(--color-text-muted);
-  font-family: ui-monospace, monospace;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  white-space: pre;
-}
-
-/* ---- Tool output (src/components/ToolOutput.tsx) ----
-   Muted text and a neutral border, where the command above it has the accent
-   border, so the two blocks are easy to tell apart. */
+/* ---- Tool output (src/components/ToolOutput.tsx) ---- */
 
 .tool-output {
   display: flex;
@@ -1539,15 +1400,12 @@ textarea {
   min-width: 0;
 }
 
+/* Muted, so it reads as what the command printed. */
 .tool-output-text {
   align-self: stretch;
   margin: 0;
-  padding: var(--space-2) var(--space-3);
   overflow-x: auto;
   scrollbar-width: none; /* hidden; scrolling still works */
-  background: var(--color-background);
-  border-left: 2px solid var(--color-border);
-  border-radius: 4px;
   color: var(--color-text-muted);
   font-family: ui-monospace, monospace;
   font-size: var(--text-sm);

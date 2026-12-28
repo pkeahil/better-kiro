@@ -1,5 +1,6 @@
-import { Show } from 'solid-js'
+import { createMemo, Show } from 'solid-js'
 import type { ToolItem } from '../chat.ts'
+import { splitShellResult } from '../shellResult.ts'
 import ShellCommand from './ShellCommand.tsx'
 import ToolOutput from './ToolOutput.tsx'
 import ToolStatusIcon from './ToolStatusIcon.tsx'
@@ -10,44 +11,56 @@ interface Props {
   waiting: Set<string>
 }
 
-// A tool call, collapsed to one line: status, title and tool name.
-// Expanded, it shows the command (or the tool's input) and then the output.
-// Sub-agents are shown by SubagentCard instead.
+// A tool call, as one flat row: status, title and tool name. It is used in
+// the chat and in a sub-agent's activity. Sub-agents themselves are shown by
+// SubagentCard.
+//
+// Opened, it shows the command and its output together, like a terminal: the
+// command after a "$", what it printed, and its exit code. Kiro's "Output:" and
+// "Exit Code:" wrapper is taken off (see shellResult.ts).
 export default function ToolCall(props: Props) {
+  const result = createMemo(() => (props.tool.output === undefined ? null : splitShellResult(props.tool.output)))
+
   return (
     <details class={['tool-call', props.tool.status]}>
+      {/* No chevron: the status icon and the hover background show it opens,
+          and the whole row opens it. */}
       <summary class="tool-call-summary">
-        <span class="tool-call-chevron" aria-hidden="true">›</span>
         <ToolStatusIcon tool={props.tool} waiting={props.waiting.has(props.tool.toolCallId)} />
         <span class="tool-call-title">{props.tool.title}</span>
-        <span class="tool-call-separator">·</span>
+        <span class="tool-call-separator" aria-hidden="true">·</span>
         <span class="tool-call-name">{props.tool.toolName}</span>
       </summary>
 
       <div class="tool-call-body">
         <Show when={props.tool.command}>
           {(command) => (
-            <section class="tool-call-section">
-              <h4 class="tool-call-section-label">Command</h4>
-              <ShellCommand command={command()} />
-            </section>
+            <div class="tool-call-command">
+              <span class="tool-call-prompt" aria-hidden="true">
+                $
+              </span>
+              <ShellCommand command={command()} plain />
+            </div>
           )}
         </Show>
 
         <Show when={props.tool.input}>
-          {(input) => (
-            <section class="tool-call-section">
-              <h4 class="tool-call-section-label">Input</h4>
-              <pre class="tool-call-input">{JSON.stringify(input(), null, 2)}</pre>
-            </section>
-          )}
+          {(input) => <pre class="tool-call-input">{JSON.stringify(input(), null, 2)}</pre>}
         </Show>
 
-        <Show when={props.tool.output !== undefined}>
-          <section class="tool-call-section">
-            <h4 class="tool-call-section-label">Output</h4>
-            <ToolOutput text={props.tool.output ?? ''} />
-          </section>
+        <Show when={result()}>
+          {(shown) => (
+            <>
+              <Show when={shown().printed}>
+                <ToolOutput text={shown().printed} />
+              </Show>
+              <Show when={shown().exitCode !== null}>
+                <span class={['tool-call-exit', { failed: shown().exitCode !== 0 }]}>
+                  exit {shown().exitCode}
+                </span>
+              </Show>
+            </>
+          )}
         </Show>
       </div>
     </details>
