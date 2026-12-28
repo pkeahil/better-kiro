@@ -69,6 +69,25 @@
 }
 
 /* ==========================================================================
+   Sizes
+   Text sizes and spacing steps, so similar things get the same size. The
+   tool call and sub-agent styles use these; the rest of the app may follow.
+   ========================================================================== */
+
+:root {
+  --text-sm: 0.75rem; /* 12px: details, labels, code and output */
+  --text-md: 0.875rem; /* 14px: titles and text in cards */
+
+  /* Spacing in 4px steps. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+}
+
+/* ==========================================================================
    Reset
    These rules only undo browser defaults. They add no look of their own.
    Each element below gets its full look from its own class.
@@ -942,7 +961,7 @@ textarea {
   color: var(--color-text-muted);
   border: 1px solid transparent;
   border-radius: 8px;
-  font-size: 0.85rem;
+  font-size: var(--text-md);
 }
 
 .tool-call[open] {
@@ -953,9 +972,9 @@ textarea {
 .tool-call-summary {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-height: 2.25rem;
-  padding: 0.4rem 0.65rem;
+  padding: var(--space-2) var(--space-3);
   border-radius: 8px;
   list-style: none; /* hides the browser's triangle; .tool-call-chevron replaces it */
   cursor: pointer;
@@ -971,6 +990,13 @@ textarea {
   background: var(--color-surface-hover);
 }
 
+/* When the card is open, a line under its header separates it from the
+   body, the same as a sub-agent's card. */
+.tool-call[open] > .tool-call-summary {
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 8px 8px 0 0;
+}
+
 .tool-call-summary:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
@@ -978,9 +1004,10 @@ textarea {
 
 .tool-call-chevron {
   display: inline-block;
-  width: 0.8rem;
+  width: 0.75rem; /* the same slot as the status icon, so columns line up */
   font-size: 1.1rem;
   line-height: 1;
+  text-align: center;
   transition: transform 0.15s ease;
 }
 
@@ -995,6 +1022,8 @@ textarea {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
+  justify-content: center;
+  width: 0.75rem; /* fixed, so titles line up whatever the mark is */
   color: var(--color-warning); /* pending */
 }
 
@@ -1039,14 +1068,14 @@ textarea {
 .tool-call-name {
   flex-shrink: 0;
   font-family: ui-monospace, monospace;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
 }
 
 .tool-call-body {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.25rem 0.75rem 0.75rem;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-3); /* space below the header's line */
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1058,14 +1087,14 @@ textarea {
 .tool-call-section {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: var(--space-1);
   min-width: 0;
 }
 
 .tool-call-section-label {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: 0.7rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1073,7 +1102,7 @@ textarea {
 
 .tool-call-input {
   margin: 0;
-  padding: 0.5rem 0.7rem;
+  padding: var(--space-2) var(--space-3);
   overflow-x: auto;
   scrollbar-width: none; /* hidden; scrolling still works */
   background: var(--color-background);
@@ -1081,7 +1110,7 @@ textarea {
   border-radius: 4px;
   color: var(--color-text);
   font-family: ui-monospace, monospace;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
@@ -1094,7 +1123,7 @@ textarea {
   color: var(--color-text-muted);
   border: 1px solid transparent;
   border-radius: 8px;
-  font-size: 0.85rem;
+  font-size: var(--text-md);
 }
 
 .subagent[open] {
@@ -1105,9 +1134,9 @@ textarea {
 .subagent-summary {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-height: 2.25rem;
-  padding: 0.4rem 0.65rem;
+  padding: var(--space-2) var(--space-3);
   border-radius: 8px;
   list-style: none; /* hides the browser's triangle; .subagent-chevron replaces it */
   cursor: pointer;
@@ -1123,6 +1152,14 @@ textarea {
   background: var(--color-surface-hover);
 }
 
+/* When the card is open, a line under its header separates it from the
+   body. Only the top corners stay rounded, so the line meets the card's
+   edges. Tool call cards in the chat do the same (.tool-call-summary). */
+.subagent[open] > .subagent-summary {
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 8px 8px 0 0;
+}
+
 .subagent-summary:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
@@ -1130,9 +1167,10 @@ textarea {
 
 .subagent-chevron {
   display: inline-block;
-  width: 0.8rem;
+  width: 0.75rem; /* the same slot as the status icon, so columns line up */
   font-size: 1.1rem;
   line-height: 1;
+  text-align: center;
   transition: transform 0.15s ease;
 }
 
@@ -1149,18 +1187,15 @@ textarea {
   white-space: nowrap;
 }
 
-.subagent-name {
+/* The "·" between the title and the details, as on tool call cards. */
+.subagent-separator {
   flex-shrink: 0;
-  padding: 0.05rem 0.45rem;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  font-family: ui-monospace, monospace;
-  font-size: 0.72rem;
 }
 
-.subagent-meta {
+/* name · tool calls · time, muted and smaller than the title. */
+.subagent-details {
   flex-shrink: 0;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1169,16 +1204,15 @@ textarea {
   min-width: 0;
   overflow: hidden;
   color: var(--color-accent);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Indented so the tabs and their content line up with the card's title,
-   past the chevron and status icon: 0.65rem padding + 0.8rem chevron + 0.5rem
-   gap + 0.75rem icon + 0.5rem gap. */
+/* The report, Activity and Task, one after another. The chevrons and the
+   report start at this padding's edge. */
 .subagent-body {
-  padding: 0 0.75rem 0.75rem 3.2rem;
+  padding: 0 var(--space-3);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1187,78 +1221,107 @@ textarea {
   }
 }
 
-/* Report | Tool calls | Task: one shown at a time. */
-/* Small labels with no line across the card, so the header, tabs and
-   content read as one block. Only the active tab is underlined. */
-.subagent-tabs {
+/* The parts of the body: the report, Activity and Task. A line between
+   each, like the line under the card's header, reaching the card's edges.
+   The first part has none, since the header's line is already above it. */
+.subagent-section,
+.subagent-report {
+  min-width: 0;
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.subagent-section:first-child,
+.subagent-report:first-child {
+  border-top: none;
+}
+
+.subagent-report {
+  padding-block: var(--space-2) var(--space-3);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* The card's dropdowns, Task and Activity (SubagentSection in
+   SubagentCard.tsx). Closed, each is one line. Its line and padding are with
+   .subagent-report above. */
+
+.subagent-section-summary {
   display: flex;
-  gap: 1rem;
-  margin-bottom: 0.5rem;
-}
-
-.subagent-tab {
-  padding: 0.1rem 0;
-  background: none;
-  color: var(--color-text-muted);
-  border: none;
-  border-bottom: 2px solid transparent;
-  font-size: 0.78rem;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2rem;
+  /* Pulled out by its own padding, so the chevron sits on the body's edge
+     and the hover background has room around it, like tool call rows. */
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border-radius: 6px;
+  color: var(--color-text);
+  font-size: var(--text-md);
+  font-weight: 500;
+  list-style: none; /* hides the browser's triangle; .subagent-section-chevron replaces it */
   cursor: pointer;
+  user-select: none;
 }
 
-.subagent-tab:hover {
-  color: var(--color-text);
+.subagent-section-summary::-webkit-details-marker {
+  display: none; /* Safari's version of the triangle */
 }
 
-.subagent-tab.active {
-  color: var(--color-text);
-  border-bottom-color: var(--color-accent);
+.subagent-section-summary:hover {
+  background: var(--color-surface-hover);
 }
 
-.subagent-tab:focus-visible {
+.subagent-section-summary:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
 
-.subagent-panel {
-  min-width: 0;
+/* Same size as the card's own chevron. */
+.subagent-section-chevron {
+  display: inline-block;
+  width: 0.75rem;
+  color: var(--color-text-muted);
+  font-size: 1.1rem;
+  line-height: 1;
+  text-align: center;
+  transition: transform 0.15s ease;
 }
 
-.subagent-report {
-  padding: 0.1rem 0.2rem;
-  color: var(--color-text);
-  font-size: 0.85rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
+.subagent-section[open] > .subagent-section-summary .subagent-section-chevron {
+  transform: rotate(90deg);
+}
+
+/* Starts where the label's text starts: the chevron's width plus the gap. */
+.subagent-section-body {
+  padding: var(--space-1) 0 var(--space-2) calc(0.75rem + var(--space-2));
 }
 
 /* Everything the sub-agent did, in order. */
 .subagent-activity-list {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: var(--space-2);
 }
 
 /* A sub-agent's own message: plain text, smaller than the agent's replies in
    the chat, so it reads as part of the card. */
 .subagent-message {
-  padding: 0.1rem 0.2rem;
+  padding: var(--space-1) 0;
   color: var(--color-text);
-  font-size: 0.85rem;
+  font-size: var(--text-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .subagent-task {
-  margin: 0;
-  padding: 0.5rem 0.7rem;
-  background: var(--color-background);
-  border-left: 2px solid var(--color-accent);
-  border-radius: 4px;
   color: var(--color-text);
-  font-size: 0.85rem;
+  font-size: var(--text-md);
   line-height: 1.5;
-  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .subagent-empty {
@@ -1268,21 +1331,24 @@ textarea {
 }
 
 /* ---- Tool call rows inside a sub-agent's card (src/components/ToolCallRow.tsx) ----
-   Flat: no card of their own. Opened, the command and output sit under one
+   Flat: no card of their own. Opened, the command and output sit beside one
    thin line, like a terminal. */
 
 .tool-call-row {
   min-width: 0;
   color: var(--color-text-muted);
-  font-size: 0.85rem;
+  font-size: var(--text-md);
 }
 
 .tool-call-row-summary {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-height: 1.75rem;
-  padding: 0.15rem 0.4rem;
+  /* Pulled out by its own padding, so the icon sits on the body's edge and
+     the hover background still has room around it. */
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
   border-radius: 6px;
   list-style: none; /* hides the browser's triangle; rows have no chevron */
   cursor: pointer;
@@ -1310,27 +1376,28 @@ textarea {
   white-space: nowrap;
 }
 
-/* At the right edge, so the left side reads as a list of icons and titles. */
+/* The "·" between the title and the tool's name, as on tool call cards. */
+.tool-call-row-separator {
+  flex-shrink: 0;
+}
+
 .tool-call-row-name {
   flex-shrink: 0;
-  margin-left: auto;
-  padding-left: 0.5rem;
   font-family: ui-monospace, monospace;
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
   opacity: 0.75;
 }
 
-/* The command, what it printed and the exit code, on a dark panel like a
-   terminal, indented to the title. */
+/* The command, what it printed and the exit code, behind a thin line,
+   indented to the title: the icon's width plus the row's gap. */
 .tool-call-row-body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.2rem;
-  margin: 0.1rem 0 0.4rem 1.6rem;
-  padding: 0.45rem 0.7rem;
-  background: var(--color-background);
-  border-radius: 6px;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 var(--space-2) calc(0.75rem + var(--space-2));
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-left: 2px solid var(--color-border);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1344,16 +1411,16 @@ textarea {
 .tool-call-row-command {
   display: flex;
   align-self: stretch;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-width: 0;
-  margin-bottom: 0.6rem;
+  margin-bottom: var(--space-2);
 }
 
 /* "exit 0" after the output; red when the command failed. */
 .tool-call-row-exit {
   color: var(--color-text-muted);
   font-family: ui-monospace, monospace;
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
 }
 
 .tool-call-row-exit.failed {
@@ -1364,7 +1431,7 @@ textarea {
   flex-shrink: 0;
   color: var(--color-accent);
   font-family: ui-monospace, monospace;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
   user-select: none; /* copying the command shouldn't copy the "$" */
 }
@@ -1375,7 +1442,7 @@ textarea {
   scrollbar-width: none; /* hidden; scrolling still works */
   color: var(--color-text);
   font-family: ui-monospace, monospace;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
@@ -1387,7 +1454,7 @@ textarea {
   scrollbar-width: none; /* hidden; scrolling still works */
   color: var(--color-text);
   font-family: ui-monospace, monospace;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
   white-space: pre;
 }
@@ -1400,7 +1467,7 @@ textarea {
   scrollbar-width: none; /* hidden; scrolling still works */
   color: var(--color-text-muted);
   font-family: ui-monospace, monospace;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
   white-space: pre;
 }
@@ -1413,14 +1480,14 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.3rem;
+  gap: var(--space-1);
   min-width: 0;
 }
 
 .tool-output-text {
   align-self: stretch;
   margin: 0;
-  padding: 0.5rem 0.7rem;
+  padding: var(--space-2) var(--space-3);
   overflow-x: auto;
   scrollbar-width: none; /* hidden; scrolling still works */
   background: var(--color-background);
@@ -1428,18 +1495,18 @@ textarea {
   border-radius: 4px;
   color: var(--color-text-muted);
   font-family: ui-monospace, monospace;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
   white-space: pre;
 }
 
 .tool-output-toggle {
-  padding: 0.25rem 0.5rem;
+  padding: var(--space-1) var(--space-2);
   background: none;
   color: var(--color-accent);
   border: none;
   border-radius: 4px;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -1457,7 +1524,7 @@ textarea {
 
 .shell-command {
   margin: 0;
-  padding: 0.5rem 0.7rem;
+  padding: var(--space-2) var(--space-3);
   overflow-x: auto;
   scrollbar-width: none; /* hidden; scrolling still works */
   background: var(--color-background);
@@ -1465,7 +1532,7 @@ textarea {
   border-radius: 4px;
   color: var(--color-text);
   font-family: ui-monospace, monospace;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
   white-space: pre;
 }

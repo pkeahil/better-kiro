@@ -27,6 +27,7 @@ export default function ToolCallRow(props: Props) {
       <summary class="tool-call-row-summary">
         <ToolStatusIcon tool={props.tool} waiting={props.waiting.has(props.tool.toolCallId)} />
         <span class="tool-call-row-title">{props.tool.title}</span>
+        <span class="tool-call-row-separator" aria-hidden="true">·</span>
         <span class="tool-call-row-name">{props.tool.toolName}</span>
       </summary>
 

@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Match, Show, Switch } from 'solid-js'
+import { createMemo, createSignal, For, Show, type Element } from 'solid-js'
 import type { SubagentText, ToolItem } from '../chat.ts'
 import { renderMarkdown } from '../markdown.ts'
 import ToolCallRow from './ToolCallRow.tsx'
@@ -10,8 +10,6 @@ interface Props {
   // sub-agents whose own calls are waiting.
   waiting: Set<string>
 }
-
-type Tab = 'report' | 'activity' | 'task'
 
 // "12s", "1m 14s", "1h 3m".
 function formatDuration(startedAt?: string, endedAt?: string): string | null {
@@ -44,6 +42,33 @@ function SubagentTextView(props: { text: SubagentText }) {
   )
 }
 
+// One of the card's dropdowns (Task, Activity). Closed, it is one quiet line.
+// `open` is where it starts; once the user opens or closes it, it stays that
+// way.
+function SubagentSection(props: { label: string; open: boolean; children: Element }) {
+  const [chosen, setChosen] = createSignal<boolean | null>(null)
+  const open = () => chosen() ?? props.open
+
+  return (
+    <details
+      class="subagent-section"
+      open={open()}
+      onToggle={(event) => {
+        // Also fires when `open` changes from props.open. Only a change the
+        // user made differs from open(), so only that is recorded.
+        const isOpen = event.currentTarget.open
+        if (isOpen !== open()) setChosen(isOpen)
+      }}
+    >
+      <summary class="subagent-section-summary">
+        <span class="subagent-section-chevron" aria-hidden="true">›</span>
+        {props.label}
+      </summary>
+      <div class="subagent-section-body">{props.children}</div>
+    </details>
+  )
+}
+
 // A sub-agent: one card for the task the agent handed off and everything the
 // sub-agent did for it.
 //
@@ -51,12 +76,10 @@ function SubagentTextView(props: { text: SubagentText }) {
 // with the sub-agent's name, how many tool calls it made, and how long it
 // took, or what it is doing now while it runs.
 //
-// Expanded, it shows one of three tabs: its Report; its Activity, which is
-// everything it did in order (thinking, tool calls and messages); or the Task
-// it was given. It opens on Activity while running and on Report when done,
-// until the user picks a tab.
+// Expanded, it shows its report, then two dropdowns: its Activity, which is
+// everything it did in order (thinking, tool calls and messages), and the
+// Task it was given. Activity starts open while there is no report yet.
 export default function SubagentCard(props: Props) {
-  const [chosenTab, setChosenTab] = createSignal<Tab | null>(null)
 
   const children = () => props.agent.children ?? []
 
@@ -75,23 +98,20 @@ export default function SubagentCard(props: Props) {
   }
   const title = () => props.agent.explanation ?? task()?.split('\n')[0] ?? props.agent.title
   const duration = () => formatDuration(props.agent.startedAt, props.agent.endedAt)
+  const details = () => {
+    const count = toolCalls().length
+    const parts = [props.agent.agentName, `${count} tool ${count === 1 ? 'call' : 'calls'}`]
+    const time = !running() && duration()
+    if (time) parts.push(time)
+    return parts.filter(Boolean).join(' · ')
+  }
 
   // The newest of the sub-agent's calls that hasn't finished yet.
   const current = createMemo(() =>
     [...toolCalls()].reverse().find((child) => child.status === 'pending' || child.status === 'in_progress'),
   )
 
-  const tab = (): Tab => {
-    const chosen = chosenTab()
-    if (chosen) return chosen
-    return !running() && props.agent.output !== undefined ? 'report' : 'activity'
-  }
-
-  const tabs = (): { id: Tab; label: string }[] => [
-    ...(props.agent.output !== undefined ? [{ id: 'report' as Tab, label: 'Report' }] : []),
-    { id: 'activity', label: 'Activity' },
-    ...(task() ? [{ id: 'task' as Tab, label: 'Task' }] : []),
-  ]
+  const hasReport = () => !running() && props.agent.output !== undefined
 
   return (
     <details class={['subagent', props.agent.status]}>
@@ -99,63 +119,46 @@ export default function SubagentCard(props: Props) {
         <span class="subagent-chevron" aria-hidden="true">›</span>
         <ToolStatusIcon tool={props.agent} waiting={props.waiting.has(props.agent.toolCallId)} />
         <span class="subagent-title">{title()}</span>
-        <span class="subagent-name">{props.agent.agentName}</span>
-        <span class="subagent-meta">
-          {toolCalls().length} tool {toolCalls().length === 1 ? 'call' : 'calls'}
-        </span>
-        <Show
-          when={running()}
-          fallback={
-            <Show when={duration()}>{(time) => <span class="subagent-meta">{time()}</span>}</Show>
-          }
-        >
-          <Show when={current()}>{(now) => <span class="subagent-activity">now: {now().title}</span>}</Show>
+        {/* The details, as one muted run of text: name · tool calls · time. */}
+        <span class="subagent-separator" aria-hidden="true">·</span>
+        <span class="subagent-details">{details()}</span>
+        <Show when={running() && current()}>
+          {(now) => <span class="subagent-activity">now: {now().title}</span>}
         </Show>
       </summary>
 
+      {/* Most wanted first: what it found, how it got there, what it was asked. */}
       <div class="subagent-body">
-        <div class="subagent-tabs" role="tablist">
-          <For each={tabs()}>
-            {(item) => (
-              <button
-                class={['subagent-tab', { active: tab() === item.id }]}
-                role="tab"
-                aria-selected={tab() === item.id ? 'true' : 'false'}
-                onClick={() => setChosenTab(item.id)}
-              >
-                {item.label}
-              </button>
-            )}
-          </For>
-        </div>
+        <Show when={hasReport()}>
+          {/* renderMarkdown escapes any HTML in the text, so innerHTML is safe here. */}
+          <div class="subagent-report" innerHTML={renderMarkdown(props.agent.output ?? '')} />
+        </Show>
 
-        <div class="subagent-panel" role="tabpanel">
-          <Switch>
-            <Match when={tab() === 'report'}>
+        <SubagentSection label="Activity" open={!hasReport()}>
+          <Show when={activity().length > 0} fallback={<p class="subagent-empty">Nothing yet</p>}>
+            <div class="subagent-activity-list">
+              <For each={activity()}>
+                {(child) => (
+                  <Show
+                    when={child.kind === 'tool' ? (child as ToolItem) : null}
+                    fallback={<SubagentTextView text={child as SubagentText} />}
+                  >
+                    {(tool) => <ToolCallRow tool={tool()} waiting={props.waiting} />}
+                  </Show>
+                )}
+              </For>
+            </div>
+          </Show>
+        </SubagentSection>
+
+        <Show when={task()}>
+          {(text) => (
+            <SubagentSection label="Task" open={false}>
               {/* renderMarkdown escapes any HTML in the text, so innerHTML is safe here. */}
-              <div class="subagent-report" innerHTML={renderMarkdown(props.agent.output ?? '')} />
-            </Match>
-            <Match when={tab() === 'activity'}>
-              <Show when={activity().length > 0} fallback={<p class="subagent-empty">Nothing yet</p>}>
-                <div class="subagent-activity-list">
-                  <For each={activity()}>
-                    {(child) => (
-                      <Show
-                        when={child.kind === 'tool' ? (child as ToolItem) : null}
-                        fallback={<SubagentTextView text={child as SubagentText} />}
-                      >
-                        {(tool) => <ToolCallRow tool={tool()} waiting={props.waiting} />}
-                      </Show>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </Match>
-            <Match when={tab() === 'task'}>
-              <p class="subagent-task">{task()}</p>
-            </Match>
-          </Switch>
-        </div>
+              <div class="subagent-task" innerHTML={renderMarkdown(text())} />
+            </SubagentSection>
+          )}
+        </Show>
       </div>
     </details>
   )
