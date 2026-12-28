@@ -1174,8 +1174,11 @@ textarea {
   white-space: nowrap;
 }
 
+/* Indented so the tabs and their content line up with the card's title,
+   past the chevron and status icon: 0.65rem padding + 0.8rem chevron + 0.5rem
+   gap + 0.75rem icon + 0.5rem gap. */
 .subagent-body {
-  padding: 0 0.75rem 0.75rem;
+  padding: 0 0.75rem 0.75rem 3.2rem;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1185,21 +1188,21 @@ textarea {
 }
 
 /* Report | Tool calls | Task: one shown at a time. */
+/* Small labels with no line across the card, so the header, tabs and
+   content read as one block. Only the active tab is underlined. */
 .subagent-tabs {
   display: flex;
-  gap: 0.25rem;
-  margin-bottom: 0.6rem;
-  border-bottom: 1px solid var(--color-border);
+  gap: 1rem;
+  margin-bottom: 0.5rem;
 }
 
 .subagent-tab {
-  margin-bottom: -1px; /* the active tab's line sits on the row's border */
-  padding: 0.4rem 0.7rem;
+  padding: 0.1rem 0;
   background: none;
   color: var(--color-text-muted);
   border: none;
   border-bottom: 2px solid transparent;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   cursor: pointer;
 }
 
@@ -1222,10 +1225,7 @@ textarea {
 }
 
 .subagent-report {
-  padding: 0.5rem 0.7rem;
-  background: var(--color-background);
-  border-left: 2px solid var(--color-border);
-  border-radius: 4px;
+  padding: 0.1rem 0.2rem;
   color: var(--color-text);
   font-size: 0.85rem;
   line-height: 1.5;
@@ -1265,6 +1265,144 @@ textarea {
   margin: 0;
   color: var(--color-text-muted);
   font-style: italic;
+}
+
+/* ---- Tool call rows inside a sub-agent's card (src/components/ToolCallRow.tsx) ----
+   Flat: no card of their own. Opened, the command and output sit under one
+   thin line, like a terminal. */
+
+.tool-call-row {
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.tool-call-row-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 6px;
+  list-style: none; /* hides the browser's triangle; rows have no chevron */
+  cursor: pointer;
+  user-select: none;
+}
+
+.tool-call-row-summary::-webkit-details-marker {
+  display: none; /* Safari's version of the triangle */
+}
+
+.tool-call-row-summary:hover {
+  background: var(--color-surface-hover);
+}
+
+.tool-call-row-summary:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.tool-call-row-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* At the right edge, so the left side reads as a list of icons and titles. */
+.tool-call-row-name {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-left: 0.5rem;
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+
+/* The command, what it printed and the exit code, on a dark panel like a
+   terminal, indented to the title. */
+.tool-call-row-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  margin: 0.1rem 0 0.4rem 1.6rem;
+  padding: 0.45rem 0.7rem;
+  background: var(--color-background);
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tool-call-row-body {
+    animation: collapsible-open 0.18s ease-out;
+  }
+}
+
+/* About a line of space below the command, so it's easy to see where the
+   output starts. */
+.tool-call-row-command {
+  display: flex;
+  align-self: stretch;
+  gap: 0.5rem;
+  min-width: 0;
+  margin-bottom: 0.6rem;
+}
+
+/* "exit 0" after the output; red when the command failed. */
+.tool-call-row-exit {
+  color: var(--color-text-muted);
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+}
+
+.tool-call-row-exit.failed {
+  color: var(--color-danger);
+}
+
+.tool-call-row-prompt {
+  flex-shrink: 0;
+  color: var(--color-accent);
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  user-select: none; /* copying the command shouldn't copy the "$" */
+}
+
+.tool-call-row-input {
+  margin: 0;
+  overflow-x: auto;
+  scrollbar-width: none; /* hidden; scrolling still works */
+  color: var(--color-text);
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+/* ShellCommand without its box. */
+.shell-command-plain {
+  min-width: 0;
+  margin: 0;
+  overflow-x: auto;
+  scrollbar-width: none; /* hidden; scrolling still works */
+  color: var(--color-text);
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+/* ToolOutput without its box. Muted, so it reads as what the command printed. */
+.tool-output-plain-text {
+  align-self: stretch;
+  margin: 0;
+  overflow-x: auto;
+  scrollbar-width: none; /* hidden; scrolling still works */
+  color: var(--color-text-muted);
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre;
 }
 
 /* ---- Tool output (src/components/ToolOutput.tsx) ----

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Match, Show, Switch } from 'solid-js'
 import type { SubagentText, ToolItem } from '../chat.ts'
 import { renderMarkdown } from '../markdown.ts'
-import ToolCall from './ToolCall.tsx'
+import ToolCallRow from './ToolCallRow.tsx'
 import ToolStatusIcon from './ToolStatusIcon.tsx'
 
 interface Props {
@@ -59,6 +59,14 @@ export default function SubagentCard(props: Props) {
   const [chosenTab, setChosenTab] = createSignal<Tab | null>(null)
 
   const children = () => props.agent.children ?? []
+
+  // Activity shows everything except the sub-agent's final message: Kiro sends
+  // that both as a message and as the card's result, and it is the Report.
+  const activity = createMemo(() => {
+    const report = props.agent.output?.trim()
+    if (!report) return children()
+    return children().filter((child) => !(child.kind === 'agent' && child.text.trim() === report))
+  })
   const toolCalls = () => children().filter((child): child is ToolItem => child.kind === 'tool')
   const running = () => props.agent.status === 'pending' || props.agent.status === 'in_progress'
   const task = () => {
@@ -128,15 +136,15 @@ export default function SubagentCard(props: Props) {
               <div class="subagent-report" innerHTML={renderMarkdown(props.agent.output ?? '')} />
             </Match>
             <Match when={tab() === 'activity'}>
-              <Show when={children().length > 0} fallback={<p class="subagent-empty">Nothing yet</p>}>
+              <Show when={activity().length > 0} fallback={<p class="subagent-empty">Nothing yet</p>}>
                 <div class="subagent-activity-list">
-                  <For each={children()}>
+                  <For each={activity()}>
                     {(child) => (
                       <Show
                         when={child.kind === 'tool' ? (child as ToolItem) : null}
                         fallback={<SubagentTextView text={child as SubagentText} />}
                       >
-                        {(tool) => <ToolCall tool={tool()} waiting={props.waiting} />}
+                        {(tool) => <ToolCallRow tool={tool()} waiting={props.waiting} />}
                       </Show>
                     )}
                   </For>

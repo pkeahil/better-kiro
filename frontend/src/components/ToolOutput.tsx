@@ -7,7 +7,8 @@ const PREVIEW_LINES = 12
 const PREVIEW_CHARS = 1500
 
 // A tool's output, with a "Show all" button when it is longer than the preview.
-export default function ToolOutput(props: { text: string }) {
+// plain: without the box, for the flat tool call rows in a sub-agent's card.
+export default function ToolOutput(props: { text: string; plain?: boolean }) {
   const [expanded, setExpanded] = createSignal(false)
 
   const text = createMemo(() => props.text.trimEnd())
@@ -18,7 +19,9 @@ export default function ToolOutput(props: { text: string }) {
   return (
     <Show when={text()} fallback={<p class="tool-output-empty">No output</p>}>
       <div class="tool-output">
-        <pre class="tool-output-text">{expanded() || !isLong() ? text() : preview()}</pre>
+        <pre class={props.plain ? 'tool-output-plain-text' : 'tool-output-text'}>
+          {expanded() || !isLong() ? text() : preview()}
+        </pre>
         <Show when={isLong()}>
           <button class="tool-output-toggle" onClick={() => setExpanded((value) => !value)}>
             {expanded() ? 'Show less' : `Show all ${lineCount()} lines`}
