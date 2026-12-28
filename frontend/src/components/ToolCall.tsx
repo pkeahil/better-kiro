@@ -63,18 +63,22 @@ export default function ToolCall(props: Props) {
           {(input) => <pre class="tool-call-input">{JSON.stringify(input(), null, 2)}</pre>}
         </Show>
 
+        {/* What it printed and its exit code, under a line that separates them
+            from the command or input above. */}
         <Show when={showResult() && result()}>
           {(shown) => (
-            <>
-              <Show when={shown().printed}>
-                <ToolOutput text={shown().printed} />
-              </Show>
-              <Show when={shown().exitCode !== null}>
-                <span class={['tool-call-exit', { failed: shown().exitCode !== 0 }]}>
-                  exit {shown().exitCode}
-                </span>
-              </Show>
-            </>
+            <Show when={shown().printed || shown().exitCode !== null}>
+              <div class="tool-call-result">
+                <Show when={shown().printed}>
+                  <ToolOutput text={shown().printed} />
+                </Show>
+                <Show when={shown().exitCode !== null}>
+                  <span class={['tool-call-exit', { failed: shown().exitCode !== 0 }]}>
+                    exit {shown().exitCode}
+                  </span>
+                </Show>
+              </div>
+            </Show>
           )}
         </Show>
       </div>

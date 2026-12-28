@@ -6,31 +6,25 @@
 // strings, and gives each token a color from a theme.
 //
 // What is loaded, and when:
-// - This module itself is loaded only when the first file is shown (FileEdit
-//   imports it with import()), so the page loads without it.
+// - This module itself is loaded only when the first file or command is shown
+//   (FileEdit and ShellCommand import it with import()), so the page loads
+//   without it.
 // - The core and the JavaScript regex engine are loaded once. The engine runs
 //   the grammars' regular expressions with the browser's own RegExp, so there
 //   is no WebAssembly file to download.
 // - Each language's grammar, and the two themes, are separate files that Vite
-//   splits out. A grammar is downloaded the first time a file of that type is
-//   shown.
+//   splits out. A grammar is downloaded the first time it is needed.
 //
-// Styling: every element gets its own class (see the transformer below), and
-// the colors come as CSS variables for the light and the dark theme, so App.css
-// picks one with prefers-color-scheme, like the rest of the app.
+// The HTML is built here from Shiki's tokens (render below): a <pre> with one
+// element per line and one per token, each with this app's classes. Each
+// token's colors come as CSS variables for the light and the dark theme, so
+// App.css picks one with prefers-color-scheme, like the rest of the app.
 
-import type { Element, ElementContent } from 'hast'
-import {
-  createHighlighterCore,
-  hastToHtml,
-  type DecorationItem,
-  type HighlighterCore,
-  type ShikiTransformer,
-} from 'shiki/core'
+import { createHighlighterCore, type HighlighterCore } from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 import { bundledLanguages } from 'shiki/langs'
 import { bundledThemes } from 'shiki/themes'
-import type { FormattedCommand, Heredoc } from './shellFormat.ts'
+import type { EmbeddedCode, FormattedCommand } from './shellFormat.ts'
 
 const LIGHT_THEME = 'github-light'
 const DARK_THEME = 'github-dark'
@@ -73,131 +67,145 @@ function getHighlighter(): Promise<HighlighterCore> {
   return highlighter
 }
 
-// Gives Shiki's elements this app's classes. lineClass, if given, adds a class
-// to each line by its index, for the diff's added and removed lines.
-function classes(lineClass?: (index: number) => string | undefined): ShikiTransformer {
-  return {
-    pre(node) {
-      node.properties.class = 'code-view'
-      delete node.properties.style // the background comes from App.css
-      delete node.properties.tabindex
-    },
-    code(node) {
-      node.properties.class = 'code-view-code'
-    },
-    line(node, line) {
-      node.properties.class = 'code-view-line'
-      const extra = lineClass?.(line - 1)
-      if (extra) this.addClassToHast(node, extra)
-    },
-    span(node) {
-      this.addClassToHast(node, 'code-view-token')
-    },
-  }
+// ---- Tokens ---------------------------------------------------------------------
+
+// A piece of text with one color. offset is where it starts in the whole text.
+interface Token {
+  offset: number
+  content: string
+  style: Record<string, string> // --shiki-light, --shiki-dark, and font styles
+  dimmed?: boolean
 }
 
-// Loads a language's grammar if it isn't yet, and returns the name to give
-// Shiki: the language, or 'text' (plain text, always there) for null.
-async function load(shiki: HighlighterCore, language: string | null): Promise<string> {
-  if (!language) return 'text'
-  if (!shiki.getLoadedLanguages().includes(language)) {
-    await shiki.loadLanguage(bundledLanguages[language as keyof typeof bundledLanguages])
-  }
-  return language
-}
-
-// The code as a tree of HTML elements (hast): a <pre> with one element per
-// line, with this app's classes.
-async function toTree(
-  code: string,
-  language: string | null,
-  lineClass?: (index: number) => string | undefined,
-  decorations?: DecorationItem[],
-) {
+// The text's tokens, line by line. language null is plain text. A language
+// Shiki doesn't have is plain text too.
+async function tokenize(code: string, language: string | null): Promise<Token[][]> {
   const shiki = await getHighlighter()
-  return shiki.codeToHast(code, {
-    lang: await load(shiki, language),
+  let lang = 'text' // Shiki's name for plain text, always there
+  if (language && language in bundledLanguages) {
+    if (!shiki.getLoadedLanguages().includes(language)) {
+      await shiki.loadLanguage(bundledLanguages[language as keyof typeof bundledLanguages])
+    }
+    lang = language
+  }
+  const { tokens } = shiki.codeToTokens(code, {
+    lang,
     themes: { light: LIGHT_THEME, dark: DARK_THEME },
-    defaultColor: false, // both themes as CSS variables: --shiki-light, --shiki-dark
-    transformers: [classes(lineClass)],
-    decorations,
+    defaultColor: false, // both themes as CSS variables
   })
+  return tokens.map((line) =>
+    line.map((token) => ({ offset: token.offset, content: token.content, style: token.htmlStyle ?? {} })),
+  )
 }
+
+// The token cut in two at offset, if offset is inside it.
+function cut(token: Token, offset: number): Token[] {
+  const at = offset - token.offset
+  if (at <= 0 || at >= token.content.length) return [token]
+  return [
+    { ...token, content: token.content.slice(0, at) },
+    { ...token, offset, content: token.content.slice(at) },
+  ]
+}
+
+// ---- HTML -------------------------------------------------------------------------
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+// The lines as HTML. lineClass adds a class to a line by its index: the kind
+// of line in a diff, or a heredoc's body. Every piece of text is escaped, so
+// the result is safe to put in innerHTML.
+function render(lines: Token[][], lineClass?: (index: number) => string | undefined): string {
+  const html = lines.map((tokens, index) => {
+    const extra = lineClass?.(index)
+    const spans = tokens.map((token) => {
+      const style = Object.entries(token.style)
+        .map(([name, value]) => `${name}:${value}`)
+        .join(';')
+      const className = token.dimmed ? 'code-view-token code-view-dimmed' : 'code-view-token'
+      return `<span class="${className}" style="${escapeHtml(style)}">${escapeHtml(token.content)}</span>`
+    })
+    return `<span class="code-view-line${extra ? ' ' + extra : ''}">${spans.join('')}</span>`
+  })
+  return `<pre class="code-view"><code class="code-view-code">${html.join('\n')}</code></pre>`
+}
+
+// ---- Files ---------------------------------------------------------------------------
 
 // The code as HTML, highlighted for the language of the file at path, or as
-// plain text if path is null. Shiki escapes the code, so the result is safe to
-// put in innerHTML.
+// plain text if path is null.
 export async function highlight(
   code: string,
   path: string | null,
   lineClass?: (index: number) => string | undefined,
 ): Promise<string> {
-  return hastToHtml(await toTree(code, path === null ? null : languageOf(path), lineClass))
+  return render(await tokenize(code, path === null ? null : languageOf(path)), lineClass)
 }
 
-// Programs that read a heredoc as code, by the name they are run as.
-const PROGRAM_LANGUAGES: [RegExp, string][] = [
-  [/^python[\d.]*$/, 'python'],
-  [/^(node|bun|deno)$/, 'javascript'],
-  [/^(ts-node|tsx)$/, 'typescript'],
-  [/^(bash|sh|zsh|dash)$/, 'shellscript'],
-  [/^(ruby|perl|php|lua)$/, '$1'],
-  [/^(psql|sqlite3|mysql|duckdb)$/, 'sql'],
-]
+// ---- Shell commands --------------------------------------------------------------------
 
-// A heredoc's language: from the file it is written to, or else from the first
-// word of its command that is a known program (so `uv run python -` and
-// `sudo python3 -` work too). null for plain text.
-function heredocLanguage(heredoc: Heredoc): string | null {
-  if (heredoc.path) return languageOf(heredoc.path)
-  for (const word of heredoc.program?.split(' ') ?? []) {
-    for (const [pattern, language] of PROGRAM_LANGUAGES) {
-      if (pattern.test(word)) return word.replace(pattern, language)
+// A shell command as HTML: highlighted as a shell script, with code in another
+// language (a heredoc's body, or `python3 -c '…'`) highlighted in that
+// language, and a leading `cd <dir> &&` dimmed.
+//
+// The whole command is highlighted as shell first, so its quotes and heredocs
+// are read in context. Each piece of embedded code is then highlighted on its
+// own, and its tokens take the place of the shell's tokens at its position.
+export async function highlightCommand(command: FormattedCommand): Promise<string> {
+  const { text, embedded } = command
+  const shellLines = await tokenize(text, 'shellscript')
+  const embeddedTokens = await Promise.all(
+    embedded.map(async (code) => {
+      const lines = await tokenize(text.slice(code.start, code.end), embeddedLanguage(code))
+      return lines.flat().map((token) => ({ ...token, offset: token.offset + code.start }))
+    }),
+  )
+
+  // Cut the shell's tokens where embedded code starts and ends, and where the
+  // dimmed part ends, so each piece is wholly in or out.
+  const cuts = [command.dimmed, ...embedded.flatMap((code) => [code.start, code.end])]
+  const inEmbedded = (token: Token) =>
+    embedded.some((code) => token.offset >= code.start && token.offset < code.end)
+
+  // Each token goes on the line its offset is on: the last line starting at
+  // or before it, found by binary search.
+  const lineStarts = [0]
+  for (let i = 0; i < text.length; i++) if (text[i] === '\n') lineStarts.push(i + 1)
+  const lineOf = (offset: number) => {
+    let low = 0
+    let high = lineStarts.length - 1
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2)
+      if (lineStarts[middle] <= offset) low = middle
+      else high = middle - 1
     }
+    return low
   }
+
+  const lines: Token[][] = lineStarts.map(() => [])
+  const shellTokens = shellLines.flat().flatMap((token) => cuts.reduce<Token[]>((pieces, at) => pieces.flatMap((piece) => cut(piece, at)), [token]))
+  for (const token of [...shellTokens.filter((token) => !inEmbedded(token)), ...embeddedTokens.flat()]) {
+    lines[lineOf(token.offset)].push({ ...token, dimmed: token.offset < command.dimmed })
+  }
+  for (const line of lines) line.sort((a, b) => a.offset - b.offset)
+
+  // A heredoc's lines are marked, blank ones too, so its body reads as one block.
+  const heredocLines = new Set(
+    embedded.filter((code) => code.block).flatMap((code) => range(lineOf(code.start), lineOf(code.end))),
+  )
+  return render(lines, (index) => (heredocLines.has(index) ? 'heredoc' : undefined))
+}
+
+// The language of embedded code: what the program reads, or from the name of
+// the file a heredoc is written to. null for plain text.
+function embeddedLanguage(code: EmbeddedCode): string | null {
+  if (code.language) return code.language
+  if (code.path) return languageOf(code.path)
   return null
 }
 
-// The line elements of a tree from toTree, in order.
-function linesOf(tree: Awaited<ReturnType<typeof toTree>>): Element[] {
-  const pre = tree.children[0] as Element
-  const code = pre.children[0] as Element
-  return code.children.filter((child): child is Element => child.type === 'element')
-}
-
-// A shell command as HTML: the command highlighted as a shell script, each
-// heredoc body in its own language (a Python script in `python3 - <<'EOF'` as
-// Python), and a leading `cd <dir> &&` dimmed.
-//
-// The shell grammar would color a heredoc body as one string, so each body is
-// highlighted on its own and its lines replace the command's lines there.
-export async function highlightCommand(command: FormattedCommand): Promise<string> {
-  const lines = command.text.split('\n')
-  const heredocLines = new Set(command.heredocs.flatMap((h) => range(h.firstLine, h.lineCount)))
-  const decorations: DecorationItem[] = command.dimmed
-    ? [{ start: 0, end: command.dimmed, properties: { class: 'code-view-dimmed' } }]
-    : []
-
-  const tree = await toTree(
-    command.text,
-    'shellscript',
-    (index) => (heredocLines.has(index) ? 'heredoc' : undefined),
-    decorations,
-  )
-  const commandLines = linesOf(tree)
-
-  for (const heredoc of command.heredocs) {
-    const body = lines.slice(heredoc.firstLine, heredoc.firstLine + heredoc.lineCount).join('\n')
-    const bodyLines = linesOf(await toTree(body, heredocLanguage(heredoc), () => 'heredoc'))
-    bodyLines.forEach((line, i) => {
-      const target = commandLines[heredoc.firstLine + i]
-      if (target) target.children = line.children as ElementContent[]
-    })
-  }
-  return hastToHtml(tree)
-}
-
-// [start, start + 1, …] with count numbers.
-function range(start: number, count: number): number[] {
-  return Array.from({ length: count }, (_, i) => start + i)
+// [first, …, last].
+function range(first: number, last: number): number[] {
+  return Array.from({ length: last - first + 1 }, (_, i) => first + i)
 }

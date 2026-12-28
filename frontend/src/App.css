@@ -1098,14 +1098,30 @@ textarea {
   }
 }
 
-/* About a line of space below the command, so it's easy to see where the
-   output starts. */
+/* The "$" and the command. */
 .tool-call-command {
   display: flex;
   align-self: stretch;
   gap: var(--space-2);
   min-width: 0;
-  margin-bottom: var(--space-2);
+}
+
+/* The output and exit code, under a line, with the same space above and
+   below the line. No line when nothing is above it. */
+.tool-call-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.tool-call-result:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
 }
 
 /* "exit 0" after the output; red when the command failed. */
@@ -1483,6 +1499,10 @@ textarea {
 .code-view-line {
   display: inline-block;
   width: 100%;
+  /* One line tall even when empty, so a blank line in a heredoc still shows
+     its background. Aligned to the top, so empty lines don't sit lower. */
+  min-height: 1.5em;
+  vertical-align: top;
 }
 
 /* Before each line: its number in a whole file, "-" or "+" in a change.

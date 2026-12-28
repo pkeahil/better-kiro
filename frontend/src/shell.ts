@@ -9,7 +9,7 @@
 // usually write. Anything that fails to parse is shown unchanged.
 import type { File } from 'sh-syntax'
 import wasmUrl from 'sh-syntax/main.wasm?url'
-import { formatShell, type FormattedCommand } from './shellFormat.ts'
+import { analyzeShell, formatShell, type FormattedCommand } from './shellFormat.ts'
 
 type Parse = (text: string) => Promise<File>
 
@@ -23,11 +23,17 @@ function loadParser(): Promise<Parse> {
   return parser
 }
 
+// The command laid out, with the parts that are shown differently. The laid
+// out text is parsed again (a fraction of a millisecond for a command), so the
+// parts' positions are in the text as shown.
 export async function formatCommand(command: string): Promise<FormattedCommand> {
   try {
     const parse = await loadParser()
-    return formatShell(command, await parse(command))
+    const file = await parse(command)
+    const text = formatShell(command, file)
+    const parts = analyzeShell(text, text === command ? file : await parse(text))
+    return { text, ...parts }
   } catch {
-    return { text: command, dimmed: 0, heredocs: [] }
+    return { text: command, dimmed: 0, embedded: [] }
   }
 }

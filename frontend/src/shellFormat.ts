@@ -1,5 +1,6 @@
-// Lays out a parsed shell command over several lines so it is easier to read,
-// and finds the parts that are shown differently: heredoc bodies, and a
+// Lays out a parsed shell command over several lines so it is easier to read
+// (formatShell), and finds the parts of a command that are shown differently
+// (analyzeShell): code in another language, in a heredoc or in quotes, and a
 // leading `cd <dir> &&`.
 //
 // Words are copied from the original text using the parser's positions, so
@@ -21,8 +22,8 @@
 // - Statements that already span several lines (heredocs included), and
 //   commands containing comments, are shown unchanged.
 //
-// This file only formats. Parsing happens in shell.ts, so this can be tested
-// without loading the WebAssembly parser.
+// This file only formats and reads parse trees. Parsing happens in shell.ts,
+// so this can be tested without loading the WebAssembly parser.
 import type {
   BinaryCmd,
   CallExpr,
@@ -35,7 +36,9 @@ import type {
   Redirect,
   Stmt,
   WhileClause,
+  Word,
 } from 'sh-syntax'
+import { inlineCode, stdinLanguage } from './shellLanguages.ts'
 
 const MAX_WIDTH = 80
 const INDENT = '  '
@@ -50,21 +53,30 @@ const CASE_OPERATORS: Record<number, string> = { 35: ';;', 36: ';&', 37: ';;&', 
 const HEREDOCS = new Set([71, 72]) // << and <<-
 const WRITES = new Set([63, 64, 69]) // >, >> and >|
 
-// A heredoc's body, as lines of FormattedCommand.text, with what is known
-// about its contents, so it can be highlighted in their language.
-export interface Heredoc {
-  firstLine: number // index of the body's first line in the text
-  lineCount: number
-  path?: string // the file it is written to, as in `cat > path <<EOF`
-  program?: string // the command that reads it, as in `python3 - <<EOF`
+// Code in another language inside a command, as character positions in its
+// text: a heredoc's body, or a quoted argument such as `-c 'print(1)'`.
+export interface EmbeddedCode {
+  start: number
+  end: number
+  // A heredoc's body, which is whole lines, as opposed to code in quotes.
+  block: boolean
+  // Its language, when the program that reads it says (`python3 -c`).
+  language?: string
+  // The file a heredoc is written to (`cat > a.py <<EOF`), whose name says
+  // the language.
+  path?: string
 }
 
-export interface FormattedCommand {
-  text: string
+export interface CommandParts {
   // How many characters at the start are a `cd <dir>` (and the ` &&` after
   // it, on the same line) to show dimmed. 0 if the command doesn't start so.
   dimmed: number
-  heredocs: Heredoc[]
+  embedded: EmbeddedCode[]
+}
+
+// A command as it is shown: laid out, with its parts.
+export interface FormattedCommand extends CommandParts {
+  text: string
 }
 
 // The parser's positions count UTF-8 bytes, not JavaScript string characters,
@@ -77,24 +89,36 @@ function makeSlice(source: string): Slice {
   return (node) => decoder.decode(bytes.subarray(node.start, node.end))
 }
 
-export function formatShell(source: string, file: File): FormattedCommand {
+export function formatShell(source: string, file: File): string {
+  if (hasComments(file)) return source
   const slice = makeSlice(source)
-  if (hasComments(file)) return { text: source, dimmed: 0, heredocs: findHeredocs(file.stmts, slice, 0) }
+  return file.stmts.map((stmt) => formatStmt(stmt, slice)).join('\n')
+}
 
-  const parts: string[] = []
-  const heredocs: Heredoc[] = []
-  let line = 0
-  for (const stmt of file.stmts) {
-    const text = formatStmt(stmt, slice)
-    // Statements with heredocs span several lines, so they are kept as they
-    // are, and their bodies are where they were in the statement.
-    heredocs.push(...findHeredocs([stmt], slice, line - lineOf(slice, stmt.start)))
-    parts.push(text)
-    line += text.split('\n').length
+// The parts of a command shown differently, from its parse tree. Run on the
+// text as it is shown (after formatShell, parsed again), so the positions are
+// in that text.
+export function analyzeShell(text: string, file: File): CommandParts {
+  const slice = makeSlice(text)
+  const embedded: EmbeddedCode[] = []
+
+  const visit = (node: unknown) => {
+    if (Array.isArray(node)) return node.forEach(visit)
+    if (!node || typeof node !== 'object') return
+    if ((node as { type?: string }).type === 'Stmt') {
+      const stmt = node as Stmt
+      for (const redirect of stmt.redirs) {
+        const heredoc = heredocOf(stmt, redirect, slice)
+        if (heredoc) embedded.push(heredoc)
+      }
+      if (stmt.cmd?.type === 'CallExpr') embedded.push(...quotedCodeOf(stmt.cmd, slice))
+    }
+    Object.values(node).forEach(visit)
   }
+  visit(file.stmts)
 
-  const text = parts.join('\n')
-  return { text, dimmed: dimmedLength(file, slice, text), heredocs }
+  embedded.sort((a, b) => a.start - b.start)
+  return { dimmed: dimmedLength(file, slice, text), embedded }
 }
 
 // ---- Statements -------------------------------------------------------------
@@ -315,50 +339,64 @@ function inline(stmts: Stmt[], slice: Slice): string {
   return stmts.map((stmt) => originalText(stmt, slice)).join('; ')
 }
 
-// ---- Heredocs ---------------------------------------------------------------------
+// ---- Code in another language -------------------------------------------------
 
-// The 0-based line of a position in the source.
-function lineOf(slice: Slice, offset: number): number {
-  return slice({ start: 0, end: offset }).split('\n').length - 1
+// A position in the text, in characters. The parser's are in UTF-8 bytes.
+function charOffset(slice: Slice, offset: number): number {
+  return slice({ start: 0, end: offset }).length
 }
 
-// Every heredoc body in these statements, at any depth. lineShift moves the
-// source's line numbers to the formatted text's.
-function findHeredocs(stmts: Stmt[], slice: Slice, lineShift: number): Heredoc[] {
-  const found: Heredoc[] = []
-  const visit = (node: unknown) => {
-    if (Array.isArray(node)) return node.forEach(visit)
-    if (!node || typeof node !== 'object') return
-    if ((node as { type?: string }).type === 'Stmt') {
-      const stmt = node as Stmt
-      for (const redirect of stmt.redirs) {
-        const heredoc = heredocOf(stmt, redirect, slice)
-        if (heredoc) found.push({ ...heredoc, firstLine: heredoc.firstLine + lineShift })
-      }
-    }
-    Object.values(node).forEach(visit)
-  }
-  visit(stmts)
-  return found
+// A command's words, with whole-word quotes removed: `'a b'` -> `a b`.
+function wordsOf(call: CallExpr, slice: Slice): string[] {
+  return call.args.map((arg) => unquote(slice(arg)))
 }
 
-function heredocOf(stmt: Stmt, redirect: Redirect, slice: Slice): Heredoc | null {
+function heredocOf(stmt: Stmt, redirect: Redirect, slice: Slice): EmbeddedCode | null {
   if (!HEREDOCS.has(redirect.op) || !redirect.hdoc) return null
   // The parser's range for the body ends after the closing delimiter's line,
   // so the body is every line of it but the last.
-  const lineCount = slice(redirect.hdoc).split('\n').length - 1
-  if (lineCount === 0) return null
+  const lines = slice(redirect.hdoc).split('\n').slice(0, -1)
+  if (lines.length === 0) return null
 
-  const heredoc: Heredoc = { firstLine: lineOf(slice, redirect.hdoc.start), lineCount }
+  const start = charOffset(slice, redirect.hdoc.start)
+  const heredoc: EmbeddedCode = { start, end: start + lines.join('\n').length, block: true }
   const write = stmt.redirs.find((other) => WRITES.has(other.op) && other.word)
-  const call = stmt.cmd?.type === 'CallExpr' ? stmt.cmd : null
-  const words = call ? call.args.map((arg) => unquote(slice(arg))) : []
+  const words = stmt.cmd?.type === 'CallExpr' ? wordsOf(stmt.cmd, slice) : []
 
   // tee writes to its argument; its own output is often sent to /dev/null.
   if (words[0] === 'tee' && words[1] && !words[1].startsWith('-')) heredoc.path = words[1]
   else if (write?.word && slice(write.word) !== '/dev/null') heredoc.path = unquote(slice(write.word))
-  else if (words.length > 0) heredoc.program = words.map((word) => word.split('/').pop() ?? word).join(' ')
+  else {
+    const language = stdinLanguage(words)
+    if (language) heredoc.language = language
+  }
   return heredoc
+}
+
+// Arguments that are code, such as the script in `python3 -c '…'`. Only
+// arguments that are one quoted string, or one plain word, are used; the
+// quotes are left out of the range.
+function quotedCodeOf(call: CallExpr, slice: Slice): EmbeddedCode[] {
+  const found = inlineCode(wordsOf(call, slice))
+  if (!found) return []
+  return found.indexes.flatMap((index) => {
+    const range = codeRange(call.args[index])
+    if (!range) return []
+    const start = charOffset(slice, range.start)
+    const end = charOffset(slice, range.end)
+    return end > start ? [{ start, end, block: false, language: found.language }] : []
+  })
+}
+
+function codeRange(word: Word): { start: number; end: number } | null {
+  if (word.parts.length !== 1) return null
+  const part = word.parts[0]
+  if (part.type === 'Lit') return { start: word.start, end: word.end }
+  // Not $'…' or $"…", whose quotes start one character later.
+  if ((part.type === 'SglQuoted' || part.type === 'DblQuoted') && !part.dollar) {
+    return { start: word.start + 1, end: word.end - 1 }
+  }
+  return null
 }
 
 // 'a b' or "a b" -> a b. Only whole-word quotes; enough for paths and names.
