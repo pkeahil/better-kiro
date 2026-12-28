@@ -1531,6 +1531,19 @@ textarea {
   content: "";
 }
 
+/* A heredoc's body inside a shell command: set in a little, behind a thin
+   line, so the script or file it holds reads as one block. */
+.code-view-line.heredoc {
+  padding-left: var(--space-3);
+  background: var(--color-surface);
+  box-shadow: inset 2px 0 var(--color-border);
+}
+
+/* A leading `cd <dir> &&`, which Kiro adds to many commands. */
+.code-view-dimmed {
+  opacity: 0.5;
+}
+
 .code-view-token {
   color: var(--shiki-light);
   font-style: var(--shiki-light-font-style);

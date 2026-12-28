@@ -1,4 +1,5 @@
-// Syntax highlighting for files the agent writes, with Shiki.
+// Syntax highlighting with Shiki, for files the agent writes and for shell
+// commands.
 //
 // Shiki uses the same grammars as VS Code (TextMate grammars). It reads the
 // code with each language's grammar, splits it into tokens such as keywords and
@@ -18,10 +19,18 @@
 // the colors come as CSS variables for the light and the dark theme, so App.css
 // picks one with prefers-color-scheme, like the rest of the app.
 
-import { createHighlighterCore, type HighlighterCore, type ShikiTransformer } from 'shiki/core'
+import type { Element, ElementContent } from 'hast'
+import {
+  createHighlighterCore,
+  hastToHtml,
+  type DecorationItem,
+  type HighlighterCore,
+  type ShikiTransformer,
+} from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 import { bundledLanguages } from 'shiki/langs'
 import { bundledThemes } from 'shiki/themes'
+import type { FormattedCommand, Heredoc } from './shellFormat.ts'
 
 const LIGHT_THEME = 'github-light'
 const DARK_THEME = 'github-dark'
@@ -87,27 +96,108 @@ function classes(lineClass?: (index: number) => string | undefined): ShikiTransf
   }
 }
 
-// The code as HTML: a <pre> with one element per line, highlighted for the
-// language of the file at path, or as plain text if path is null. Shiki
-// escapes the code, so the result is safe to put in innerHTML.
+// Loads a language's grammar if it isn't yet, and returns the name to give
+// Shiki: the language, or 'text' (plain text, always there) for null.
+async function load(shiki: HighlighterCore, language: string | null): Promise<string> {
+  if (!language) return 'text'
+  if (!shiki.getLoadedLanguages().includes(language)) {
+    await shiki.loadLanguage(bundledLanguages[language as keyof typeof bundledLanguages])
+  }
+  return language
+}
+
+// The code as a tree of HTML elements (hast): a <pre> with one element per
+// line, with this app's classes.
+async function toTree(
+  code: string,
+  language: string | null,
+  lineClass?: (index: number) => string | undefined,
+  decorations?: DecorationItem[],
+) {
+  const shiki = await getHighlighter()
+  return shiki.codeToHast(code, {
+    lang: await load(shiki, language),
+    themes: { light: LIGHT_THEME, dark: DARK_THEME },
+    defaultColor: false, // both themes as CSS variables: --shiki-light, --shiki-dark
+    transformers: [classes(lineClass)],
+    decorations,
+  })
+}
+
+// The code as HTML, highlighted for the language of the file at path, or as
+// plain text if path is null. Shiki escapes the code, so the result is safe to
+// put in innerHTML.
 export async function highlight(
   code: string,
   path: string | null,
   lineClass?: (index: number) => string | undefined,
 ): Promise<string> {
-  const shiki = await getHighlighter()
-  const language = path === null ? null : languageOf(path)
-  let lang = 'text' // Shiki's name for plain text, always available
-  if (language) {
-    if (!shiki.getLoadedLanguages().includes(language)) {
-      await shiki.loadLanguage(bundledLanguages[language as keyof typeof bundledLanguages])
+  return hastToHtml(await toTree(code, path === null ? null : languageOf(path), lineClass))
+}
+
+// Programs that read a heredoc as code, by the name they are run as.
+const PROGRAM_LANGUAGES: [RegExp, string][] = [
+  [/^python[\d.]*$/, 'python'],
+  [/^(node|bun|deno)$/, 'javascript'],
+  [/^(ts-node|tsx)$/, 'typescript'],
+  [/^(bash|sh|zsh|dash)$/, 'shellscript'],
+  [/^(ruby|perl|php|lua)$/, '$1'],
+  [/^(psql|sqlite3|mysql|duckdb)$/, 'sql'],
+]
+
+// A heredoc's language: from the file it is written to, or else from the first
+// word of its command that is a known program (so `uv run python -` and
+// `sudo python3 -` work too). null for plain text.
+function heredocLanguage(heredoc: Heredoc): string | null {
+  if (heredoc.path) return languageOf(heredoc.path)
+  for (const word of heredoc.program?.split(' ') ?? []) {
+    for (const [pattern, language] of PROGRAM_LANGUAGES) {
+      if (pattern.test(word)) return word.replace(pattern, language)
     }
-    lang = language
   }
-  return shiki.codeToHtml(code, {
-    lang,
-    themes: { light: LIGHT_THEME, dark: DARK_THEME },
-    defaultColor: false, // both themes as CSS variables: --shiki-light, --shiki-dark
-    transformers: [classes(lineClass)],
-  })
+  return null
+}
+
+// The line elements of a tree from toTree, in order.
+function linesOf(tree: Awaited<ReturnType<typeof toTree>>): Element[] {
+  const pre = tree.children[0] as Element
+  const code = pre.children[0] as Element
+  return code.children.filter((child): child is Element => child.type === 'element')
+}
+
+// A shell command as HTML: the command highlighted as a shell script, each
+// heredoc body in its own language (a Python script in `python3 - <<'EOF'` as
+// Python), and a leading `cd <dir> &&` dimmed.
+//
+// The shell grammar would color a heredoc body as one string, so each body is
+// highlighted on its own and its lines replace the command's lines there.
+export async function highlightCommand(command: FormattedCommand): Promise<string> {
+  const lines = command.text.split('\n')
+  const heredocLines = new Set(command.heredocs.flatMap((h) => range(h.firstLine, h.lineCount)))
+  const decorations: DecorationItem[] = command.dimmed
+    ? [{ start: 0, end: command.dimmed, properties: { class: 'code-view-dimmed' } }]
+    : []
+
+  const tree = await toTree(
+    command.text,
+    'shellscript',
+    (index) => (heredocLines.has(index) ? 'heredoc' : undefined),
+    decorations,
+  )
+  const commandLines = linesOf(tree)
+
+  for (const heredoc of command.heredocs) {
+    const body = lines.slice(heredoc.firstLine, heredoc.firstLine + heredoc.lineCount).join('\n')
+    const bodyLines = linesOf(await toTree(body, heredocLanguage(heredoc), () => 'heredoc'))
+    bodyLines.forEach((line, i) => {
+      const target = commandLines[heredoc.firstLine + i]
+      if (target) target.children = line.children as ElementContent[]
+    })
+  }
+  return hastToHtml(tree)
+}
+
+// [start, start + 1, …] with count numbers.
+function range(start: number, count: number): number[] {
+  return Array.from({ length: count }, (_, i) => start + i)
 }

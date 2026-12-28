@@ -9,7 +9,7 @@
 // usually write. Anything that fails to parse is shown unchanged.
 import type { File } from 'sh-syntax'
 import wasmUrl from 'sh-syntax/main.wasm?url'
-import { formatShell } from './shellFormat.ts'
+import { formatShell, type FormattedCommand } from './shellFormat.ts'
 
 type Parse = (text: string) => Promise<File>
 
@@ -23,11 +23,11 @@ function loadParser(): Promise<Parse> {
   return parser
 }
 
-export async function formatCommand(command: string): Promise<string> {
+export async function formatCommand(command: string): Promise<FormattedCommand> {
   try {
     const parse = await loadParser()
     return formatShell(command, await parse(command))
   } catch {
-    return command
+    return { text: command, dimmed: 0, heredocs: [] }
   }
 }
