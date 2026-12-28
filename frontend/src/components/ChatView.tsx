@@ -6,6 +6,7 @@ import type { SessionStream } from '../streams.ts'
 import ChatHeader from './ChatHeader.tsx'
 import ChatItem from './ChatItem.tsx'
 import Composer from './Composer.tsx'
+import { SpinnerIcon } from './icons.tsx'
 import PermissionList from './PermissionList.tsx'
 import UsageDialog from './UsageDialog.tsx'
 
@@ -51,6 +52,13 @@ export default function ChatView(props: Props) {
     return ids
   })
   let messagesEl: HTMLDivElement | undefined
+
+  // Between sending a prompt and the first thing coming back (text, thinking
+  // or a tool call), the user's message is the last item.
+  const awaitingReply = () => {
+    const items = props.stream.chat.items
+    return props.stream.chat.busy && items[items.length - 1]?.kind === 'user'
+  }
 
   // Whether the user is at the bottom of the messages. Updated on every scroll.
   // New content only scrolls the view if this is true, so reading earlier
@@ -116,7 +124,7 @@ export default function ChatView(props: Props) {
     () => {
       const items = props.stream.chat.items
       const last = items[items.length - 1]
-      return [items.length, last && 'text' in last ? last.text.length : 0]
+      return [items.length, last && 'text' in last ? last.text.length : 0, awaitingReply()]
     },
     () => {
       if (messagesEl && atBottom) messagesEl.scrollTop = messagesEl.scrollHeight
@@ -144,6 +152,14 @@ export default function ChatView(props: Props) {
           <p class="chat-older">{props.stream.loadingOlder ? 'Loading earlier messages…' : ''}</p>
         </Show>
         <For each={props.stream.chat.items}>{(item) => <ChatItem item={item} waiting={waiting()} />}</For>
+        <Show when={awaitingReply()}>
+          <p class="chat-awaiting-reply" role="status">
+            <span class="chat-awaiting-reply-spinner">
+              <SpinnerIcon />
+            </span>
+            Thinking…
+          </p>
+        </Show>
       </div>
 
       <Show when={!props.stream.ready && loadingIsSlow()}>
