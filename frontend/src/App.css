@@ -771,6 +771,7 @@ textarea {
   border-radius: 10px;
   line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere; /* long paths and URLs wrap, so they can't widen the chat */
 }
 
 /* Contains rendered markdown, so line breaks come from the md-* elements below,
@@ -793,6 +794,7 @@ textarea {
   color: var(--color-danger);
   border-radius: 10px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere; /* long paths and URLs wrap, so they can't widen the chat */
 }
 
 .thought {
@@ -844,6 +846,7 @@ textarea {
   font-style: italic;
   line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere; /* long paths and URLs wrap, so they can't widen the chat */
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -986,8 +989,16 @@ textarea {
   line-height: 1.45;
 }
 
+/* A block that scrolls sideways when the table is wider than the message,
+   so a wide table can't push the chat wider. width: max-content keeps a
+   narrow table as narrow as its content. */
 .md-table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
   margin: 0 0 0.75em;
+  overflow-x: auto;
+  scrollbar-width: none; /* hidden; scrolling still works */
   border-collapse: collapse;
   font-size: 0.9rem;
 }
@@ -1068,11 +1079,13 @@ textarea {
 }
 
 /* The command, what it printed and the exit code, behind a thin line,
-   indented to the title: the icon's width plus the row's gap. */
+   indented to the title: the icon's width plus the row's gap. Its parts are
+   as wide as it is (stretch), so a long line scrolls inside its own block
+   and can't make the chat wider. */
 .tool-call-body {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: var(--space-1);
   margin: var(--space-1) 0 var(--space-2) calc(0.75rem + var(--space-2));
   padding: var(--space-1) 0 var(--space-1) var(--space-3);
@@ -1383,7 +1396,8 @@ textarea {
 .shell-command-plain {
   min-width: 0;
   margin: 0;
-  overflow-x: auto;
+  max-height: calc(20 * 1.5em); /* about 20 lines, then it scrolls */
+  overflow: auto;
   scrollbar-width: none; /* hidden; scrolling still works */
   color: var(--color-text);
   font-family: ui-monospace, monospace;
@@ -1533,19 +1547,12 @@ textarea {
 
 /* ---- Tool output (src/components/ToolOutput.tsx) ---- */
 
-.tool-output {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
 /* Muted, so it reads as what the command printed. */
 .tool-output-text {
-  align-self: stretch;
+  min-width: 0;
   margin: 0;
-  overflow-x: auto;
+  max-height: calc(20 * 1.5em); /* about 20 lines, then it scrolls */
+  overflow: auto;
   scrollbar-width: none; /* hidden; scrolling still works */
   color: var(--color-text-muted);
   font-family: ui-monospace, monospace;
@@ -1554,19 +1561,7 @@ textarea {
   white-space: pre;
 }
 
-.tool-output-toggle {
-  padding: var(--space-1) var(--space-2);
-  background: none;
-  color: var(--color-accent);
-  border: none;
-  border-radius: 4px;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
 
-.tool-output-toggle:hover {
-  background: var(--color-accent-subtle);
-}
 
 .tool-output-empty {
   margin: 0;
