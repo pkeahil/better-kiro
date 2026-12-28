@@ -22,6 +22,7 @@
   --color-danger: #c93c45;
   --color-danger-subtle: #fbe8ea;
   --color-success: #2e9a59;
+  --color-success-subtle: #e6f4ec;
   --color-warning: #b7791f;
 
   --color-thought: #7a4fc9;
@@ -53,6 +54,7 @@
     --color-danger: #ef6f78;
     --color-danger-subtle: #3a2226;
     --color-success: #5ccf8a;
+    --color-success-subtle: #1e3328;
     --color-warning: #e3b34f;
 
     --color-thought: #b39cf5;
@@ -1388,6 +1390,145 @@ textarea {
   font-size: var(--text-sm);
   line-height: 1.5;
   white-space: pre;
+}
+
+/* ---- File writes and changes (src/components/FileEdit.tsx) ---- */
+
+.file-edit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  align-self: stretch;
+  min-width: 0;
+}
+
+.file-edit-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  font-family: ui-monospace, monospace;
+  font-size: var(--text-sm);
+}
+
+.file-edit-path {
+  min-width: 0;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* "12 lines" or "+3 −1". */
+.file-edit-summary {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+  opacity: 0.75;
+}
+
+/* A window about 20 lines tall that scrolls, both ways, through the code.
+   Its font size is the code's, so 1.5em is one line. */
+.file-edit-code {
+  align-self: stretch;
+  min-width: 0;
+  max-height: calc(20 * 1.5em);
+  overflow: auto;
+  scrollbar-width: none; /* hidden; scrolling still works */
+  font-size: var(--text-sm);
+}
+
+/* Shown until the highlighting is ready, laid out like .code-view. */
+.file-edit-plain {
+  margin: 0;
+  color: var(--color-text);
+  font-family: ui-monospace, monospace;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+/* ---- Highlighted code (src/highlight.ts) ----
+   Shiki's output, with the classes highlight.ts gives it. Each token has
+   both themes' colors as variables; the color scheme picks one. */
+
+.code-view {
+  margin: 0;
+  font-family: ui-monospace, monospace;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  counter-reset: code-line;
+}
+
+/* As wide as the longest line, so the added and removed backgrounds reach
+   across when the code scrolls sideways. */
+.code-view-code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+
+.code-view-line {
+  display: inline-block;
+  width: 100%;
+}
+
+/* Before each line: its number in a whole file, "-" or "+" in a change.
+   Not selectable, so copying the code doesn't copy them. */
+.code-view-line::before {
+  display: inline-block;
+  width: 2.5em;
+  margin-right: var(--space-3);
+  color: var(--color-text-muted);
+  text-align: right;
+  user-select: none;
+}
+
+.code-view-line.file::before,
+.code-view-line.created::before {
+  counter-increment: code-line;
+  content: counter(code-line);
+  opacity: 0.6;
+}
+
+/* A new file: numbered like a file, green like added lines. */
+.code-view-line.created {
+  background: var(--color-success-subtle);
+}
+
+.code-view-line.added {
+  background: var(--color-success-subtle);
+}
+
+.code-view-line.added::before {
+  content: "+";
+  color: var(--color-success);
+}
+
+.code-view-line.removed {
+  background: var(--color-danger-subtle);
+}
+
+.code-view-line.removed::before {
+  content: "-";
+  color: var(--color-danger);
+}
+
+/* Lines a change kept, around the ones it changed. */
+.code-view-line.same::before {
+  content: "";
+}
+
+.code-view-token {
+  color: var(--shiki-light);
+  font-style: var(--shiki-light-font-style);
+  font-weight: var(--shiki-light-font-weight);
+}
+
+@media (prefers-color-scheme: dark) {
+  .code-view-token {
+    color: var(--shiki-dark);
+    font-style: var(--shiki-dark-font-style);
+    font-weight: var(--shiki-dark-font-weight);
+  }
 }
 
 /* ---- Tool output (src/components/ToolOutput.tsx) ---- */

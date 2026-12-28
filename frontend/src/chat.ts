@@ -12,6 +12,14 @@ export interface SubagentText {
   text: string
 }
 
+// What a file tool changes. oldText is set for a replacement: the piece of
+// text that newText replaced. Without it, newText is the whole file.
+export interface FileEdit {
+  path: string
+  oldText?: string
+  newText: string
+}
+
 export interface ToolItem {
   kind: 'tool'
   toolCallId: string
@@ -19,6 +27,7 @@ export interface ToolItem {
   toolName: string // e.g. run_command, or the tool's kind if the name is unknown
   status: ToolStatus
   command?: string // set for shell commands
+  edit?: FileEdit // set for file tools
   input?: Payload // the tool's raw input, for tools that aren't shell commands
   output?: string // set when the tool finishes
   // Set for a sub-agent: its name, and what it has done so far, in order.

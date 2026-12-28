@@ -232,8 +232,11 @@ class Conversation:
             "toolName": _tool_name(update),
             "status": "pending" if status is None else status,
         }
+        edit = _file_edit(raw_input)
         if isinstance(command, str):
             item["command"] = command  # shell commands are shown as such
+        elif edit is not None:
+            item["edit"] = edit  # file writes are shown as the file or a diff
         elif "rawInput" in update:
             item["input"] = raw_input  # other tools show their raw input
 
@@ -390,12 +393,39 @@ def _agent_name(title: str) -> str:
     return title[len(prefix):].strip() if title.startswith(prefix) else title
 
 
+def _file_edit(raw_input: Any) -> JSON | None:
+    """What a file tool changes, from its input, or None for other tools.
+
+    Kiro's two file tools, as their input says:
+
+    * "Write File" ``{"path", "text"}``: the whole new file.
+    * "Replace in File" ``{"path", "oldStr", "newStr", "replace_all"}``: one
+      piece of text replaced with another.
+
+    The input is used because it is the same live and when a session is
+    loaded. A live call also ends with an ACP ``diff`` content block of the
+    whole file, before and after, but a loaded session doesn't have it.
+    """
+    if not isinstance(raw_input, dict) or not isinstance(raw_input.get("path"), str):
+        return None
+    if isinstance(raw_input.get("text"), str):
+        return {"path": raw_input["path"], "newText": raw_input["text"]}
+    if isinstance(raw_input.get("oldStr"), str) and isinstance(raw_input.get("newStr"), str):
+        return {
+            "path": raw_input["path"],
+            "oldText": raw_input["oldStr"],
+            "newText": raw_input["newStr"],
+        }
+    return None
+
+
 def _tool_output(update: JSON) -> str | None:
     """The tool's output, in the first form available:
 
     1. ``content``: the ACP standard field, a list of content blocks.
-    2. ``rawOutput``: Kiro sends an object (``{"output", "exitCode", ...}``)
-       during a live turn, and a plain string when history is replayed.
+    2. ``rawOutput``: Kiro sends an object during a live turn
+       (``{"output", "exitCode", ...}`` for commands, ``{"message"}`` for file
+       tools), and a plain string when history is replayed.
     """
     texts = []
     for block in update.get("content") or []:
@@ -413,4 +443,6 @@ def _tool_output(update: JSON) -> str | None:
         return raw
     if isinstance(raw, dict) and isinstance(raw.get("output"), str):
         return raw["output"]
+    if isinstance(raw, dict) and isinstance(raw.get("message"), str):
+        return raw["message"]
     return json.dumps(raw, indent=2, ensure_ascii=False)

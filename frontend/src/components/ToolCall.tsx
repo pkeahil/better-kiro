@@ -1,6 +1,7 @@
 import { createMemo, Show } from 'solid-js'
 import type { ToolItem } from '../chat.ts'
 import { splitShellResult } from '../shellResult.ts'
+import FileEdit from './FileEdit.tsx'
 import ShellCommand from './ShellCommand.tsx'
 import ToolOutput from './ToolOutput.tsx'
 import ToolStatusIcon from './ToolStatusIcon.tsx'
@@ -20,6 +21,12 @@ interface Props {
 // "Exit Code:" wrapper is taken off (see shellResult.ts).
 export default function ToolCall(props: Props) {
   const result = createMemo(() => (props.tool.output === undefined ? null : splitShellResult(props.tool.output)))
+  // For a file tool, the file's name in place of the tool's: Kiro sends no
+  // tool name for them, only the kind, "edit".
+  const name = () => (props.tool.edit ? props.tool.edit.path.split('/').pop() : props.tool.toolName)
+  // A file tool's output only repeats what was done ("Created the … file"),
+  // so it is shown only when the call failed, to say why.
+  const showResult = () => !props.tool.edit || props.tool.status === 'failed'
 
   return (
     <details class={['tool-call', props.tool.status]}>
@@ -29,7 +36,9 @@ export default function ToolCall(props: Props) {
         <ToolStatusIcon tool={props.tool} waiting={props.waiting.has(props.tool.toolCallId)} />
         <span class="tool-call-title">{props.tool.title}</span>
         <span class="tool-call-separator" aria-hidden="true">·</span>
-        <span class="tool-call-name">{props.tool.toolName}</span>
+        <span class="tool-call-name" title={props.tool.edit?.path}>
+          {name()}
+        </span>
       </summary>
 
       <div class="tool-call-body">
@@ -44,11 +53,17 @@ export default function ToolCall(props: Props) {
           )}
         </Show>
 
+        {/* Kiro's result says whether Write File made a new file ("Created
+            the … file") or replaced one ("Overwrote the … file"). */}
+        <Show when={props.tool.edit}>
+          {(edit) => <FileEdit edit={edit()} isNew={/^Created /.test(props.tool.output ?? '')} />}
+        </Show>
+
         <Show when={props.tool.input}>
           {(input) => <pre class="tool-call-input">{JSON.stringify(input(), null, 2)}</pre>}
         </Show>
 
-        <Show when={result()}>
+        <Show when={showResult() && result()}>
           {(shown) => (
             <>
               <Show when={shown().printed}>
