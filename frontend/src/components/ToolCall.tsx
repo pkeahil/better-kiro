@@ -1,4 +1,4 @@
-import { createMemo, Show } from 'solid-js'
+import { createMemo, createSignal, Show } from 'solid-js'
 import type { ToolItem } from '../chat.ts'
 import { splitShellResult } from '../shellResult.ts'
 import FileEdit from './FileEdit.tsx'
@@ -20,6 +20,7 @@ interface Props {
 // command after a "$", what it printed, and its exit code. Kiro's "Output:" and
 // "Exit Code:" wrapper is taken off (see shellResult.ts).
 export default function ToolCall(props: Props) {
+  const [opened, setOpened] = createSignal(false)
   const result = createMemo(() => (props.tool.output === undefined ? null : splitShellResult(props.tool.output)))
   // For a file tool, the file's name in place of the tool's: Kiro sends no
   // tool name for them, only the kind, "edit".
@@ -29,7 +30,12 @@ export default function ToolCall(props: Props) {
   const showResult = () => !props.tool.edit || props.tool.status === 'failed'
 
   return (
-    <details class={['tool-call', props.tool.status]}>
+    <details
+      class={['tool-call', props.tool.status]}
+      onToggle={(event) => {
+        if (event.currentTarget.open) setOpened(true)
+      }}
+    >
       {/* No chevron: the status icon and the hover background show it opens,
           and the whole row opens it. */}
       <summary class="tool-call-summary">
@@ -41,47 +47,52 @@ export default function ToolCall(props: Props) {
         </span>
       </summary>
 
-      <div class="tool-call-body">
-        <Show when={props.tool.command}>
-          {(command) => (
-            <div class="tool-call-command">
-              <span class="tool-call-prompt" aria-hidden="true">
-                $
-              </span>
-              <ShellCommand command={command()} plain />
-            </div>
-          )}
-        </Show>
-
-        {/* Kiro's result says whether Write File made a new file ("Created
-            the … file") or replaced one ("Overwrote the … file"). */}
-        <Show when={props.tool.edit}>
-          {(edit) => <FileEdit edit={edit()} isNew={/^Created /.test(props.tool.output ?? '')} />}
-        </Show>
-
-        <Show when={props.tool.input}>
-          {(input) => <pre class="tool-call-input">{JSON.stringify(input(), null, 2)}</pre>}
-        </Show>
-
-        {/* What it printed and its exit code, under a line that separates them
-            from the command or input above. */}
-        <Show when={showResult() && result()}>
-          {(shown) => (
-            <Show when={shown().printed || shown().exitCode !== null}>
-              <div class="tool-call-result">
-                <Show when={shown().printed}>
-                  <ToolOutput text={shown().printed} />
-                </Show>
-                <Show when={shown().exitCode !== null}>
-                  <span class={['tool-call-exit', { failed: shown().exitCode !== 0 }]}>
-                    exit {shown().exitCode}
-                  </span>
-                </Show>
+      {/* Built when the row is first opened, not when it is created: a long
+          conversation has hundreds of rows, and parsing and highlighting every
+          command would hold up showing it. Once built, it stays. */}
+      <Show when={opened()}>
+        <div class="tool-call-body">
+          <Show when={props.tool.command}>
+            {(command) => (
+              <div class="tool-call-command">
+                <span class="tool-call-prompt" aria-hidden="true">
+                  $
+                </span>
+                <ShellCommand command={command()} plain />
               </div>
-            </Show>
-          )}
-        </Show>
-      </div>
+            )}
+          </Show>
+
+          {/* Kiro's result says whether Write File made a new file ("Created
+              the … file") or replaced one ("Overwrote the … file"). */}
+          <Show when={props.tool.edit}>
+            {(edit) => <FileEdit edit={edit()} isNew={/^Created /.test(props.tool.output ?? '')} />}
+          </Show>
+
+          <Show when={props.tool.input}>
+            {(input) => <pre class="tool-call-input">{JSON.stringify(input(), null, 2)}</pre>}
+          </Show>
+
+          {/* What it printed and its exit code, under a line that separates them
+              from the command or input above. */}
+          <Show when={showResult() && result()}>
+            {(shown) => (
+              <Show when={shown().printed || shown().exitCode !== null}>
+                <div class="tool-call-result">
+                  <Show when={shown().printed}>
+                    <ToolOutput text={shown().printed} />
+                  </Show>
+                  <Show when={shown().exitCode !== null}>
+                    <span class={['tool-call-exit', { failed: shown().exitCode !== 0 }]}>
+                      exit {shown().exitCode}
+                    </span>
+                  </Show>
+                </div>
+              </Show>
+            )}
+          </Show>
+        </div>
+      </Show>
     </details>
   )
 }
