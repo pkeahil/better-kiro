@@ -1208,7 +1208,21 @@ textarea {
   user-select: none; /* copying the command shouldn't copy the "$" */
 }
 
+/* A block of text and its Copy button beside it, at the top. The button
+   stays in view while the text scrolls. */
+.tool-call-input-row,
+.tool-output-row,
+.shell-command-row {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .tool-call-input {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   overflow-x: auto;
   scrollbar-width: none; /* hidden; scrolling still works */
@@ -1474,6 +1488,7 @@ textarea {
 
 /* ShellCommand without its box. */
 .shell-command-plain {
+  flex: 1;
   min-width: 0;
   margin: 0;
   max-height: calc(20 * 1.5em); /* about 20 lines, then it scrolls */
@@ -1634,6 +1649,7 @@ textarea {
 
 /* Muted, so it reads as what the command printed. */
 .tool-output-text {
+  flex: 1;
   min-width: 0;
   margin: 0;
   max-height: calc(20 * 1.5em); /* about 20 lines, then it scrolls */
@@ -1657,6 +1673,8 @@ textarea {
 /* ---- Shell command (src/components/ShellCommand.tsx) ---- */
 
 .shell-command {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   padding: var(--space-2) var(--space-3);
   overflow-x: auto;
@@ -2261,6 +2279,8 @@ textarea {
   user-select: all;
 }
 
+/* A button that copies text (src/components/CopyButton.tsx), used beside
+   values and blocks of text. */
 .copy-button {
   flex-shrink: 0;
   padding: var(--space-1) var(--space-2);

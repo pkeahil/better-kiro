@@ -1,6 +1,7 @@
 import { createMemo, createSignal, flush, Show } from 'solid-js'
 import type { ToolItem } from '../chat.ts'
 import { splitShellResult } from '../shellResult.ts'
+import CopyButton from './CopyButton.tsx'
 import FileEdit from './FileEdit.tsx'
 import ShellCommand from './ShellCommand.tsx'
 import ToolOutput from './ToolOutput.tsx'
@@ -84,7 +85,12 @@ export default function ToolCall(props: Props) {
           </Show>
 
           <Show when={props.tool.input}>
-            {(input) => <pre class="tool-call-input">{JSON.stringify(input(), null, 2)}</pre>}
+            {(input) => (
+              <div class="tool-call-input-row">
+                <pre class="tool-call-input">{JSON.stringify(input(), null, 2)}</pre>
+                <CopyButton text={JSON.stringify(input(), null, 2)} label="Copy input" />
+              </div>
+            )}
           </Show>
 
           {/* What it printed and its exit code, under a line that separates them
