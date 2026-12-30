@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show, type Element } from 'solid-js'
 import type { SubagentText, ToolItem } from '../chat.ts'
-import { renderMarkdown } from '../markdown.ts'
+import Markdown from './Markdown.tsx'
 import ToolCall from './ToolCall.tsx'
 import ToolStatusIcon from './ToolStatusIcon.tsx'
 
@@ -27,8 +27,7 @@ function SubagentTextView(props: { text: SubagentText }) {
     <Show
       when={props.text.kind === 'thought'}
       fallback={
-        // renderMarkdown escapes any HTML in the text, so innerHTML is safe here.
-        <div class="subagent-message" innerHTML={renderMarkdown(props.text.text)} />
+        <Markdown class="subagent-message" text={props.text.text} />
       }
     >
       <details class="thought">
@@ -130,8 +129,7 @@ export default function SubagentCard(props: Props) {
       {/* Most wanted first: what it found, how it got there, what it was asked. */}
       <div class="subagent-body">
         <Show when={hasReport()}>
-          {/* renderMarkdown escapes any HTML in the text, so innerHTML is safe here. */}
-          <div class="subagent-report" innerHTML={renderMarkdown(props.agent.output ?? '')} />
+          <Markdown class="subagent-report" text={props.agent.output ?? ''} />
         </Show>
 
         <SubagentSection label="Activity" open={!hasReport()}>
@@ -154,8 +152,7 @@ export default function SubagentCard(props: Props) {
         <Show when={task()}>
           {(text) => (
             <SubagentSection label="Task" open={false}>
-              {/* renderMarkdown escapes any HTML in the text, so innerHTML is safe here. */}
-              <div class="subagent-task" innerHTML={renderMarkdown(text())} />
+              <Markdown class="subagent-task" text={text()} />
             </SubagentSection>
           )}
         </Show>

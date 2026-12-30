@@ -89,10 +89,18 @@ export interface ChatState {
   permissions: PermissionRequest[]
   busy: boolean // true while the agent is working on a prompt
   commands: KiroCommand[]
+  settings: SessionSettings
+}
+
+// What the session is using, as names to show. Each is missing if Kiro didn't
+// say.
+export interface SessionSettings {
+  model?: string
+  agent?: string
 }
 
 export function initialChatState(): ChatState {
-  return { start: 0, items: [], permissions: [], busy: false, commands: [] }
+  return { start: 0, items: [], permissions: [], busy: false, commands: [], settings: {} }
 }
 
 // One change to a conversation. Items are only ever added at the end or
@@ -106,6 +114,7 @@ export type Change =
   | { change: 'permission_removed'; permissionId: string }
   | { change: 'busy'; busy: boolean }
   | { change: 'commands'; commands: KiroCommand[] } // the whole new list
+  | { change: 'settings'; settings: SessionSettings } // the whole new settings
 
 // An update to an item older than what the page holds.
 export interface MissedUpdate {
@@ -155,6 +164,10 @@ export function applyChanges(state: ChatState, changes: Change[]): MissedUpdate[
 
       case 'commands':
         state.commands = change.commands
+        break
+
+      case 'settings':
+        state.settings = change.settings
         break
     }
   }

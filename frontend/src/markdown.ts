@@ -51,10 +51,18 @@ md.core.ruler.push('add_classes', (state) => {
 })
 
 // Code blocks. The default renderer puts classes on <code> and leaves <pre> bare,
-// so both are replaced here. Shiki highlighting will plug in at this point later.
+// so both are replaced here. Each block is in a frame with a Copy button, which
+// Markdown.tsx makes work by listening for clicks on it (COPY_BUTTON_CLASS).
+export const COPY_BUTTON_CLASS = 'md-code-copy-button'
+
 function renderCodeBlock(code: string, language: string): string {
   const languageAttr = language ? ` data-language="${md.utils.escapeHtml(language)}"` : ''
-  return `<pre class="md-code-block"${languageAttr}><code class="md-code-block-code">${md.utils.escapeHtml(code)}</code></pre>\n`
+  return (
+    `<div class="md-code-block-frame">` +
+    `<button class="${COPY_BUTTON_CLASS}" type="button" aria-label="Copy code">Copy</button>` +
+    `<pre class="md-code-block"${languageAttr}><code class="md-code-block-code">${md.utils.escapeHtml(code)}</code></pre>` +
+    `</div>\n`
+  )
 }
 
 md.renderer.rules.fence = (tokens, idx) => {

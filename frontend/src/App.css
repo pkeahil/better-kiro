@@ -665,23 +665,27 @@ textarea {
   color: var(--color-text-muted);
 }
 
+/* Easier to see than the close button next to it: in the text color, with an
+   outline, so it reads as a button. Not filled, so it doesn't pull the eye
+   from the conversation. */
 .chat-header-info-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
+  width: 1.85rem;
+  height: 1.85rem;
   padding: 0;
   background: none;
-  color: var(--color-text-muted);
-  border: none;
-  border-radius: 4px;
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
   cursor: pointer;
 }
 
 .chat-header-info-button:hover {
   background: var(--color-surface-hover);
-  color: var(--color-text);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
 }
 
 .chat-header-info-button:focus-visible {
@@ -993,18 +997,49 @@ textarea {
   font-size: 0.875em;
 }
 
-.md-code-block {
+/* A code block and its Copy button, which sits in the corner of the block. */
+.md-code-block-frame {
+  position: relative;
   margin: 0 0 0.75em;
+}
+
+.md-code-block-frame:last-child {
+  margin-bottom: 0;
+}
+
+.md-code-copy-button {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  padding: 0.15rem 0.5rem;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.md-code-copy-button:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+  opacity: 1;
+}
+
+.md-code-copy-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.md-code-block {
+  margin: 0;
   padding: 0.75rem 0.9rem;
   overflow-x: auto;
   scrollbar-width: none; /* hidden; scrolling still works */
   background: var(--color-background);
   border: 1px solid var(--color-border);
   border-radius: 6px;
-}
-
-.md-code-block:last-child {
-  margin-bottom: 0;
 }
 
 .md-code-block-code {
@@ -2163,16 +2198,36 @@ textarea {
 .session-info-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 28rem;
   max-width: 40rem;
   margin: 0;
 }
 
-.session-info-row {
+/* A block of fields. The ones after the first have a line above them. */
+.session-info-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.session-info-group:not(:first-child) {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+/* Fields side by side, each as wide as the others. */
+.session-info-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-3);
+}
+
+.session-info-field {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
 }
 
 .session-info-label {
@@ -2180,16 +2235,17 @@ textarea {
   font-size: var(--text-sm);
 }
 
-.session-info-value {
+.session-info-text {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.session-info-code-row {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
   margin: 0;
-}
-
-.session-info-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* A value you might paste into a terminal. Selectable in one click. */
@@ -2244,6 +2300,7 @@ textarea {
 }
 
 .dialog-content {
+  position: relative; /* for the close button in the corner */
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -2252,8 +2309,36 @@ textarea {
 
 .dialog-title {
   margin: 0 0 0.5rem;
+  padding-right: 2rem; /* the close button is in this corner */
   font-size: 1.1rem;
   font-weight: 600;
+}
+
+.dialog-close-button {
+  position: absolute;
+  top: 0.9rem;
+  right: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  background: none;
+  color: var(--color-text-muted);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.dialog-close-button:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.dialog-close-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 
 /* ---- New session (src/components/NewSessionDialog.tsx) ---- */

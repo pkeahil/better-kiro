@@ -1,6 +1,6 @@
 import { Match, Show, Switch } from 'solid-js'
 import type { ChatItem as ChatItemData } from '../chat.ts'
-import { renderMarkdown } from '../markdown.ts'
+import Markdown from './Markdown.tsx'
 import SubagentCard from './SubagentCard.tsx'
 import ToolCall from './ToolCall.tsx'
 
@@ -13,8 +13,7 @@ export default function ChatItem(props: { item: ChatItemData; waiting: Set<strin
         {(item) => <div class="message-user">{item().text}</div>}
       </Match>
       <Match when={props.item.kind === 'agent' && props.item}>
-        {/* renderMarkdown escapes any HTML in the agent's text, so innerHTML is safe here. */}
-        {(item) => <div class="message-agent" innerHTML={renderMarkdown(item().text)} />}
+        {(item) => <Markdown class="message-agent" text={item().text} />}
       </Match>
       <Match when={props.item.kind === 'thought' && props.item}>
         {(item) => (

@@ -1,5 +1,6 @@
 import { For, Show } from 'solid-js'
 import type { SessionInfo } from '../api.ts'
+import type { SessionSettings } from '../chat.ts'
 import { fullDate } from '../time.ts'
 import CopyButton from './CopyButton.tsx'
 import Dialog from './Dialog.tsx'
@@ -8,56 +9,98 @@ interface Props {
   sessionId: string
   // The session as the sidebar lists it. Missing if the list hasn't loaded it.
   session: SessionInfo | undefined
+  settings: SessionSettings
   onClose: () => void
 }
 
-interface Row {
+interface Field {
   label: string
   value: string
-  code?: boolean // shown in a monospace font, and can be copied
 }
 
-// Details about one session: what it is called, where it lives, when it was
-// made, and commands to continue or look inside it from a terminal.
+// One field: a small label, and its value below it.
+function InfoField(props: { field: Field }) {
+  return (
+    <div class="session-info-field">
+      <dt class="session-info-label">{props.field.label}</dt>
+      <dd class="session-info-text">{props.field.value}</dd>
+    </div>
+  )
+}
+
+// A value you might paste into a terminal, with a button to copy it.
+function InfoCode(props: { field: Field }) {
+  return (
+    <div class="session-info-field">
+      <dt class="session-info-label">{props.field.label}</dt>
+      <dd class="session-info-code-row">
+        <span class="session-info-code">{props.field.value}</span>
+        <CopyButton text={props.field.value} label={`Copy ${props.field.label.toLowerCase()}`} />
+      </dd>
+    </div>
+  )
+}
+
+// Details about one session: what it is called, when it was made and last
+// used, what it runs on, where it lives, and commands to continue it or look
+// inside it from a terminal.
 export default function SessionInfoDialog(props: Props) {
+  const session = () => props.session
+
+  // Fields that sit side by side, as one row each. A field is left out when
+  // its value isn't known.
+  const times = (): Field[] => {
+    const created = session()?.createdAt
+    const updated = session()?.updatedAt
+    return [
+      ...(created ? [{ label: 'Created', value: fullDate(created) }] : []),
+      ...(updated ? [{ label: 'Last active', value: fullDate(updated) }] : []),
+    ]
+  }
+  const runsOn = (): Field[] => [
+    ...(props.settings.model ? [{ label: 'Model', value: props.settings.model }] : []),
+    ...(props.settings.agent ? [{ label: 'Agent', value: props.settings.agent }] : []),
+  ]
+  const where = (): Field[] => [
+    { label: 'Session ID', value: props.sessionId },
+    ...(session() ? [{ label: 'Folder', value: session()!.cwd }] : []),
+  ]
   // Kiro keeps each session's messages in a folder named for it, inside a
   // folder it names itself, so the first one is matched with a *.
-  const rows = (): Row[] => {
-    const session = props.session
-    const rows: Row[] = [
-      { label: 'Title', value: session?.title ?? 'Not named yet' },
-      { label: 'Session ID', value: props.sessionId, code: true },
-    ]
-    if (session) rows.push({ label: 'Folder', value: session.cwd, code: true })
-    if (session?.createdAt) rows.push({ label: 'Created', value: fullDate(session.createdAt) })
-    if (session?.updatedAt) rows.push({ label: 'Last active', value: fullDate(session.updatedAt) })
-    rows.push(
-      { label: 'Continue in a terminal', value: `kiro-cli chat --resume-id ${props.sessionId}`, code: true },
-      {
-        label: 'Look at its stored messages',
-        value: `jq -c .payload ~/.kiro/sessions/*/${props.sessionId}/messages.jsonl | less`,
-        code: true,
-      },
-    )
-    return rows
-  }
+  const commands = (): Field[] => [
+    { label: 'Continue in a terminal', value: `kiro-cli chat --resume-id ${props.sessionId}` },
+    {
+      label: 'Look at its stored messages',
+      value: `jq -c .payload ~/.kiro/sessions/*/${props.sessionId}/messages.jsonl | less`,
+    },
+  ]
 
   return (
     <Dialog title="Session" onClose={props.onClose}>
       <dl class="session-info-list">
-        <For each={rows()}>
-          {(row) => (
-            <div class="session-info-row">
-              <dt class="session-info-label">{row.label}</dt>
-              <dd class="session-info-value">
-                <span class={row.code ? 'session-info-code' : 'session-info-text'}>{row.value}</span>
-                <Show when={row.code}>
-                  <CopyButton text={row.value} label={`Copy ${row.label.toLowerCase()}`} />
-                </Show>
-              </dd>
-            </div>
-          )}
-        </For>
+        <div class="session-info-group">
+          <InfoField field={{ label: 'Title', value: session()?.title ?? 'Not named yet' }} />
+        </div>
+
+        <Show when={times().length > 0}>
+          <div class="session-info-group session-info-columns">
+            <For each={times()}>{(field) => <InfoField field={field} />}</For>
+          </div>
+        </Show>
+
+        <Show when={runsOn().length > 0}>
+          <div class="session-info-group session-info-columns">
+            <For each={runsOn()}>{(field) => <InfoField field={field} />}</For>
+          </div>
+        </Show>
+
+        <div class="session-info-group">
+          <For each={where()}>{(field) => <InfoCode field={field} />}</For>
+        </div>
+
+        <div class="session-info-group">
+          <For each={commands()}>{(field) => <InfoCode field={field} />}</For>
+        </div>
       </dl>
     </Dialog>
   )

@@ -178,7 +178,12 @@ export default function ChatView(props: Props) {
       />
 
       <Show when={dialog() === 'session'}>
-        <SessionInfoDialog sessionId={props.sessionId} session={props.session} onClose={() => setDialog(null)} />
+        <SessionInfoDialog
+          sessionId={props.sessionId}
+          session={props.session}
+          settings={props.stream.chat.settings}
+          onClose={() => setDialog(null)}
+        />
       </Show>
 
       <Show when={dialog() === 'usage'}>

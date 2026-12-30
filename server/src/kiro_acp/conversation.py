@@ -34,6 +34,9 @@ sub-agent (``agentName`` and ``agentToolCallId``).
 * ``commands``: the commands Kiro offers in this session (its skills and
   custom agents), each ``{"name", "description", "hint", "type"}``. A command
   is run by sending ``/name`` at the start of a prompt.
+* ``settings``: what the session is using, as names to show: ``{"model",
+  "agent"}``, when Kiro says. It comes from the ``configOptions`` Kiro returns
+  when a session is created or loaded, and from ``config_option_update``.
 
 ``Conversation.apply`` takes one event and returns the changes it made, as small
 dicts that a frontend can apply to its own copy. The changes are:
@@ -48,14 +51,16 @@ dicts that a frontend can apply to its own copy. The changes are:
 * ``{"change": "permission_removed", "permissionId": "..."}``
 * ``{"change": "busy", "busy": true}``
 * ``{"change": "commands", "commands": [...]}``  the whole new list
+* ``{"change": "settings", "settings": {...}}``  the whole new settings
 
 Events that don't change anything shown (most of what Kiro sends, such as
 status and usage updates) produce no changes.
 
 The events are of two kinds. ``update`` carries one of Kiro's ``session/update``
 notifications. The rest are created by this server: ``user_message``,
-``turn_start``, ``turn_end``, ``error``, ``permission_request`` and
-``permission_resolved``. When a stored session is loaded, Kiro replays only its
+``turn_start``, ``turn_end``, ``error``, ``permission_request``,
+``permission_resolved`` and ``session_config`` (``{"configOptions"}``, from a
+session's creation or load). When a stored session is loaded, Kiro replays only its
 own kind, which is why a replayed prompt arrives as ``user_message_chunk``.
 """
 
@@ -63,6 +68,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
 JSON = dict[str, Any]
@@ -72,11 +78,16 @@ PAGE_SIZE = 100
 
 
 class Conversation:
-    def __init__(self) -> None:
+    def __init__(self, read_snapshot: Callable[[str], str | None] | None = None) -> None:
+        """read_snapshot turns the address of one of Kiro's saved copies of a
+        file into its text (see snapshots.py). Without it, a replacement
+        whose position wasn't sent live has no position."""
+        self._read_snapshot = read_snapshot
         self.items: list[JSON] = []
         self.permissions: list[JSON] = []
         self.busy = False
         self.commands: list[JSON] = []
+        self.settings: JSON = {}
         # Where each tool call is, to find it again fast: the position of its
         # item, and its place in that item's children if it is a sub-agent's.
         self._tool_positions: dict[str, tuple[int, int | None]] = {}
@@ -99,6 +110,7 @@ class Conversation:
                 "permissions": self.permissions,
                 "busy": self.busy,
                 "commands": self.commands,
+                "settings": self.settings,
             },
             ensure_ascii=False,
         )
@@ -120,6 +132,9 @@ class Conversation:
 
         if event_type == "user_message":
             return self._add_item({"kind": "user", "text": data["text"]})
+
+        if event_type == "session_config":
+            return self._set_settings(data.get("configOptions") or [])
 
         if event_type == "turn_start":
             return self._set_busy(True)
@@ -165,8 +180,32 @@ class Conversation:
 
         if kind == "available_commands_update":
             return self._set_commands(update.get("availableCommands") or [])
+        if kind == "config_option_update":
+            return self._set_settings(update.get("configOptions") or [])
 
         return []
+
+    def _set_settings(self, options: list[Any]) -> list[JSON]:
+        """Take the model and the agent (Kiro calls it the mode) from a list
+        of config options. Each is ``{"id", "currentValue", "options":
+        [{"value", "name"}, ...]}``, and the options may be in named groups."""
+        wanted = {"model": "model", "mode": "agent"}
+        settings: JSON = dict(self.settings)
+        for option in options:
+            key = wanted.get(option.get("id")) if isinstance(option, dict) else None
+            if key is None:
+                continue
+            value = option.get("currentValue")
+            choices = []
+            for choice in option.get("options") or []:
+                choices.extend(choice.get("options", [choice]) if isinstance(choice, dict) else [])
+            name = next((c.get("name") for c in choices if c.get("value") == value), None)
+            if isinstance(name or value, str):
+                settings[key] = name or value
+        if settings == self.settings:
+            return []
+        self.settings = settings
+        return [{"change": "settings", "settings": settings}]
 
     def _set_commands(self, available: list[Any]) -> list[JSON]:
         commands = []
@@ -287,7 +326,7 @@ class Conversation:
             fields["output"] = output
 
         # A finished replacement says where in the file it was.
-        located = _locate_edit(target.get("edit"), update)
+        located = _locate_edit(target.get("edit"), update, self._read_snapshot)
         if located is not None:
             fields["edit"] = {**target["edit"], **located}
 
@@ -431,13 +470,32 @@ def _lines(text: str) -> list[str]:
     return lines
 
 
-def _locate_edit(edit: JSON | None, update: JSON) -> JSON | None:
-    """Where in its file a replacement happened, or None.
+def _file_before(update: JSON, read_snapshot: Callable[[str], str | None] | None) -> str | None:
+    """The file as it was before a tool changed it, or None.
 
     When a file tool finishes, Kiro sends an ACP ``diff`` content block with
-    the whole file before and after (``oldText``, ``newText``). Before it
+    the whole file before and after (``oldText``, ``newText``). Before the tool
     finishes the block is empty, and a session that is loaded again doesn't
-    have it at all. So this only works for a replacement seen live.
+    have it. Then Kiro's saved copy of the file is used, if it can be read.
+    """
+    for block in update.get("content") or []:
+        if isinstance(block, dict) and block.get("type") == "diff":
+            if isinstance(block.get("oldText"), str) and block["oldText"]:
+                return block["oldText"]
+
+    checkpoint = ((update.get("_meta") or {}).get("kiro") or {}).get("checkpoint") or {}
+    address = checkpoint.get("original")
+    if read_snapshot is not None and isinstance(address, str):
+        return read_snapshot(address)
+    return None
+
+
+def _locate_edit(
+    edit: JSON | None,
+    update: JSON,
+    read_snapshot: Callable[[str], str | None] | None = None,
+) -> JSON | None:
+    """Where in its file a replacement happened, or None.
 
     Returns the fields to add to the edit:
 
@@ -454,11 +512,7 @@ def _locate_edit(edit: JSON | None, update: JSON) -> JSON | None:
     if not old or not isinstance(new, str):
         return None
 
-    file_text = None
-    for block in update.get("content") or []:
-        if isinstance(block, dict) and block.get("type") == "diff":
-            if isinstance(block.get("oldText"), str) and block["oldText"]:
-                file_text = block["oldText"]
+    file_text = _file_before(update, read_snapshot)
     if file_text is None or file_text.count(old) != 1:
         return None
 

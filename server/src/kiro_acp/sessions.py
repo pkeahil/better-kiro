@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .acp import JSON, AcpClient, AcpConnectionClosed, AcpError
+from . import snapshots
 from .conversation import Conversation
 
 log = logging.getLogger(__name__)
@@ -99,7 +100,9 @@ class Session:
     id: str
     cwd: str
     turn: asyncio.Task[None] | None = None
-    conversation: Conversation = field(default_factory=Conversation)
+    conversation: Conversation = field(
+        default_factory=lambda: Conversation(read_snapshot=snapshots.read_original)
+    )
     _subscribers: set[asyncio.Queue[Changes]] = field(default_factory=set)
 
     def apply(self, event_type: str, data: JSON) -> None:
@@ -172,6 +175,7 @@ class SessionManager:
         result = await self._client.new_session(cwd)
         session = Session(id=result["sessionId"], cwd=cwd)
         self._register(session)
+        session.apply("session_config", {"configOptions": result.get("configOptions")})
         return session
 
     def _register(self, session: Session) -> None:
@@ -257,11 +261,12 @@ class SessionManager:
         self._sessions[session_id] = session
 
         try:
-            await self._client.load_session(session_id, summary.cwd)
+            result = await self._client.load_session(session_id, summary.cwd)
         except BaseException:
             del self._sessions[session_id]
             raise
 
+        session.apply("session_config", {"configOptions": (result or {}).get("configOptions")})
         return session
 
     async def send_prompt(self, session_id: str, text: str) -> None:
