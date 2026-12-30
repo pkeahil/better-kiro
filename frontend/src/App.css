@@ -1666,6 +1666,16 @@ textarea {
   scrollbar-width: none; /* hidden; scrolling still works */
 }
 
+.permission-url {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text);
+  font-family: ui-monospace, monospace;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 .permission-edit {
   flex-basis: 100%;
   min-width: 0;

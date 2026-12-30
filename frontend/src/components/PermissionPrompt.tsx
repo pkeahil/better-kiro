@@ -58,6 +58,12 @@ export default function PermissionPrompt(props: Props) {
         )}
       </Show>
 
+      {/* Shown as text, not a link: the address is the agent's choice, so
+          clicking it shouldn't be one step away. */}
+      <Show when={props.request.url}>
+        {(url) => <p class="permission-url">{url()}</p>}
+      </Show>
+
       {/* What a file tool would write or change. Whether a file already
           exists isn't known yet, so a new file isn't shown in green. */}
       <Show when={props.request.edit}>

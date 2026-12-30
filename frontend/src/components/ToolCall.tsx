@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Show } from 'solid-js'
+import { createMemo, createSignal, flush, Show } from 'solid-js'
 import type { ToolItem } from '../chat.ts'
 import { splitShellResult } from '../shellResult.ts'
 import FileEdit from './FileEdit.tsx'
@@ -19,6 +19,16 @@ interface Props {
 // Opened, it shows the command and its output together, like a terminal: the
 // command after a "$", what it printed, and its exit code. Kiro's "Output:" and
 // "Exit Code:" wrapper is taken off (see shellResult.ts).
+// After a row opens, scrolls just far enough to show what opened. The row's
+// header stays where it was (it is what was clicked, and clicking it again
+// closes the row). If the row is now cut off at the bottom, the view moves up
+// until its end is visible, but never so far that the header leaves the top.
+// A row that is fully visible doesn't move the view.
+function revealOpened(row: HTMLElement) {
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  row.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
+}
+
 export default function ToolCall(props: Props) {
   const [opened, setOpened] = createSignal(false)
   const result = createMemo(() => (props.tool.output === undefined ? null : splitShellResult(props.tool.output)))
@@ -33,7 +43,11 @@ export default function ToolCall(props: Props) {
     <details
       class={['tool-call', props.tool.status]}
       onToggle={(event) => {
-        if (event.currentTarget.open) setOpened(true)
+        const row = event.currentTarget
+        if (!row.open) return
+        setOpened(true)
+        flush() // build the body now, so it has its height before scrolling
+        revealOpened(row)
       }}
     >
       {/* No chevron: the status icon and the hover background show it opens,

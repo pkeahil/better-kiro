@@ -350,6 +350,11 @@ class Conversation:
         if tool is not None and "edit" in tool:
             permission["edit"] = dict(tool["edit"])
 
+        # The same for a tool that fetches a web page: the address it wants.
+        url = _fetch_url(tool)
+        if url is not None:
+            permission["url"] = url
+
         subagent = (data.get("requester") or {}).get("subagent") or {}
         position = self._subagents.get(subagent.get("agentSubtaskId"))
         if position is None and isinstance(tool_call_id, str):
@@ -407,6 +412,17 @@ def _agent_name(title: str) -> str:
     """Kiro titles a sub-agent's call "Sub-agent: <name>"."""
     prefix = "Sub-agent:"
     return title[len(prefix):].strip() if title.startswith(prefix) else title
+
+
+def _fetch_url(tool: JSON | None) -> str | None:
+    """The web address a tool call asks to fetch, from its input, or None.
+    Kiro's web_fetch takes ``{"url", "mode", ...}``. Only http and https
+    addresses count, so another tool's field named "url" isn't shown as one."""
+    raw_input = tool.get("input") if tool else None
+    url = raw_input.get("url") if isinstance(raw_input, dict) else None
+    if isinstance(url, str) and re.match(r"^https?://", url):
+        return url
+    return None
 
 
 def _file_edit(raw_input: Any) -> JSON | None:
