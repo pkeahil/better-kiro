@@ -18,6 +18,12 @@ export interface FileEdit {
   path: string
   oldText?: string
   newText: string
+  // Set when a replacement finished while it was being watched (Kiro doesn't
+  // send these again when a session is loaded): the line it starts on, from 1,
+  // and the lines around it. oldText and newText are then whole lines.
+  startLine?: number
+  before?: string[]
+  after?: string[]
 }
 
 export interface ToolItem {

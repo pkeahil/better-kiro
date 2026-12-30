@@ -286,6 +286,11 @@ class Conversation:
         if output is not None:
             fields["output"] = output
 
+        # A finished replacement says where in the file it was.
+        located = _locate_edit(target.get("edit"), update)
+        if located is not None:
+            fields["edit"] = {**target["edit"], **located}
+
         # When a sub-agent finishes, note the time, to show how long it took.
         timestamp = ((update.get("_meta") or {}).get("kiro") or {}).get("timestamp")
         finished = fields.get("status") in ("completed", "failed")
@@ -412,6 +417,72 @@ def _agent_name(title: str) -> str:
     """Kiro titles a sub-agent's call "Sub-agent: <name>"."""
     prefix = "Sub-agent:"
     return title[len(prefix):].strip() if title.startswith(prefix) else title
+
+
+# How many lines of the file are shown before and after a replacement.
+CONTEXT_LINES = 3
+
+
+def _lines(text: str) -> list[str]:
+    """The lines of a text. A newline at the end doesn't start another line."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+def _locate_edit(edit: JSON | None, update: JSON) -> JSON | None:
+    """Where in its file a replacement happened, or None.
+
+    When a file tool finishes, Kiro sends an ACP ``diff`` content block with
+    the whole file before and after (``oldText``, ``newText``). Before it
+    finishes the block is empty, and a session that is loaded again doesn't
+    have it at all. So this only works for a replacement seen live.
+
+    Returns the fields to add to the edit:
+
+    * ``startLine``: the line the replaced text starts on, from 1.
+    * ``oldText``, ``newText``: whole lines. The input holds only the piece
+      that was replaced, which can be the middle of a line.
+    * ``before``, ``after``: the lines around the change.
+
+    Nothing is returned if the replaced text is not in the file exactly once
+    (``replace_all`` can change several places), since "where" is then unclear.
+    """
+    old = (edit or {}).get("oldText")
+    new = (edit or {}).get("newText")
+    if not old or not isinstance(new, str):
+        return None
+
+    file_text = None
+    for block in update.get("content") or []:
+        if isinstance(block, dict) and block.get("type") == "diff":
+            if isinstance(block.get("oldText"), str) and block["oldText"]:
+                file_text = block["oldText"]
+    if file_text is None or file_text.count(old) != 1:
+        return None
+
+    start = file_text.index(old)
+    end = start + len(old)
+    # The text before the match on its first line, and after it on its last.
+    line_start = file_text.rfind("\n", 0, start) + 1
+    if old.endswith("\n"):
+        line_end = end
+        after_start = end
+    else:
+        newline = file_text.find("\n", end)
+        line_end = len(file_text) if newline == -1 else newline
+        after_start = line_end + 1
+    prefix = file_text[line_start:start]
+    suffix = file_text[end:line_end]
+
+    return {
+        "startLine": file_text.count("\n", 0, line_start) + 1,
+        "oldText": prefix + old + suffix,
+        "newText": prefix + new + suffix,
+        "before": _lines(file_text[:line_start])[-CONTEXT_LINES:],
+        "after": _lines(file_text[after_start:])[:CONTEXT_LINES],
+    }
 
 
 def _fetch_url(tool: JSON | None) -> str | None:

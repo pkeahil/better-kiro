@@ -1485,7 +1485,6 @@ textarea {
   font-family: ui-monospace, monospace;
   font-size: var(--text-sm);
   line-height: 1.5;
-  counter-reset: code-line;
 }
 
 /* As wide as the longest line, so the added and removed backgrounds reach
@@ -1505,22 +1504,16 @@ textarea {
   vertical-align: top;
 }
 
-/* Before each line: its number in a whole file, "-" or "+" in a change.
-   Not selectable, so copying the code doesn't copy them. */
-.code-view-line::before {
-  display: inline-block;
-  width: 2.5em;
+/* Before a line that has one (highlight.ts's data-gutter): its number, and
+   "+" or "-" in a change. Not selectable, so copying the code doesn't copy
+   them. Kept as spaces, so every gutter is as wide as the next. */
+.code-view-line[data-gutter]::before {
+  content: attr(data-gutter);
   margin-right: var(--space-3);
   color: var(--color-text-muted);
-  text-align: right;
+  white-space: pre;
+  opacity: 0.8;
   user-select: none;
-}
-
-.code-view-line.file::before,
-.code-view-line.created::before {
-  counter-increment: code-line;
-  content: counter(code-line);
-  opacity: 0.6;
 }
 
 /* A new file: numbered like a file, green like added lines. */
@@ -1533,8 +1526,8 @@ textarea {
 }
 
 .code-view-line.added::before {
-  content: "+";
   color: var(--color-success);
+  opacity: 1;
 }
 
 .code-view-line.removed {
@@ -1542,13 +1535,8 @@ textarea {
 }
 
 .code-view-line.removed::before {
-  content: "-";
   color: var(--color-danger);
-}
-
-/* Lines a change kept, around the ones it changed. */
-.code-view-line.same::before {
-  content: "";
+  opacity: 1;
 }
 
 /* A heredoc's body inside a shell command: set in a little, behind a thin

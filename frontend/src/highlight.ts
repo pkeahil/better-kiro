@@ -122,12 +122,20 @@ function cut(token: Token, offset: number): Token[] {
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-// The lines as HTML. lineClass adds a class to a line by its index: the kind
-// of line in a diff, or a heredoc's body. Every piece of text is escaped, so
-// the result is safe to put in innerHTML.
-function render(lines: Token[][], lineClass?: (index: number) => string | undefined): string {
+// What a line gets besides its tokens, by its index. class: the kind of line
+// in a diff, or a heredoc's body. gutter: the text before the line, such as
+// its number (not part of the code, so it can't be selected).
+interface LineMarks {
+  class?: (index: number) => string | undefined
+  gutter?: (index: number) => string | undefined
+}
+
+// The lines as HTML. Every piece of text is escaped, so the result is safe to
+// put in innerHTML.
+function render(lines: Token[][], marks: LineMarks = {}): string {
   const html = lines.map((tokens, index) => {
-    const extra = lineClass?.(index)
+    const extra = marks.class?.(index)
+    const gutter = marks.gutter?.(index)
     const spans = tokens.map((token) => {
       const style = Object.entries(token.style)
         .map(([name, value]) => `${name}:${value}`)
@@ -135,7 +143,8 @@ function render(lines: Token[][], lineClass?: (index: number) => string | undefi
       const className = token.dimmed ? 'code-view-token code-view-dimmed' : 'code-view-token'
       return `<span class="${className}" style="${escapeHtml(style)}">${escapeHtml(token.content)}</span>`
     })
-    return `<span class="code-view-line${extra ? ' ' + extra : ''}">${spans.join('')}</span>`
+    const attribute = gutter === undefined ? '' : ` data-gutter="${escapeHtml(gutter)}"`
+    return `<span class="code-view-line${extra ? ' ' + extra : ''}"${attribute}>${spans.join('')}</span>`
   })
   return `<pre class="code-view"><code class="code-view-code">${html.join('\n')}</code></pre>`
 }
@@ -147,9 +156,9 @@ function render(lines: Token[][], lineClass?: (index: number) => string | undefi
 export async function highlight(
   code: string,
   path: string | null,
-  lineClass?: (index: number) => string | undefined,
+  marks?: LineMarks,
 ): Promise<string> {
-  return render(await tokenize(code, path === null ? null : languageOf(path)), lineClass)
+  return render(await tokenize(code, path === null ? null : languageOf(path)), marks)
 }
 
 // ---- Shell commands --------------------------------------------------------------------
@@ -203,7 +212,7 @@ export async function highlightCommand(command: FormattedCommand): Promise<strin
   const heredocLines = new Set(
     embedded.filter((code) => code.block).flatMap((code) => range(lineOf(code.start), lineOf(code.end))),
   )
-  return render(lines, (index) => (heredocLines.has(index) ? 'heredoc' : undefined))
+  return render(lines, { class: (index) => (heredocLines.has(index) ? 'heredoc' : undefined) })
 }
 
 // The language of embedded code: what the program reads, or from the name of
