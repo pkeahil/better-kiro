@@ -23,6 +23,23 @@ export const PlusIcon = () => <Icon path="M7 2.5v9M2.5 7h9" />
 // Three lines: "open from a list".
 export const ListIcon = () => <Icon path="M2.5 3.5h9M2.5 7h9M2.5 10.5h9" />
 
+// A circle with an "i": "about this".
+export const InfoIcon = () => (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 14 14"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    aria-hidden="true"
+  >
+    <circle cx="7" cy="7" r="5.25" />
+    <path d="M7 6.25v3.25M7 4.4v.1" />
+  </svg>
+)
+
 export const CloseIcon = () => <Icon path="M3.5 3.5l7 7M10.5 3.5l-7 7" />
 
 export const ChevronIcon = () => <Icon path="M5 3l4 4-4 4" />

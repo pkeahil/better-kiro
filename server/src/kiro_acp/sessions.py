@@ -79,6 +79,7 @@ class SessionSummary:
     cwd: str
     title: str | None
     updated_at: str | None  # ISO 8601 timestamp
+    created_at: str | None = None  # ISO 8601 timestamp, in Kiro's _meta
 
 
 @dataclass(frozen=True)
@@ -206,6 +207,7 @@ class SessionManager:
                     cwd=item["cwd"],
                     title=item.get("title"),
                     updated_at=item.get("updatedAt"),
+                    created_at=((item.get("_meta") or {}).get("kiro") or {}).get("createdAt"),
                 ))
 
             cursor = page.get("nextCursor")

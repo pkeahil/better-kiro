@@ -17,7 +17,7 @@ streamed over a WebSocket (see gateway.py).
     PUT    /workspace/hidden-sessions/{id}                -> workspace
     DELETE /workspace/hidden-sessions/{id}                -> workspace
 
-A session is ``{"id", "cwd", "title", "updatedAt"}``. ``GET /sessions`` lists
+A session is ``{"id", "cwd", "title", "updatedAt", "createdAt"}``. ``GET /sessions`` lists
 every session Kiro has stored, newest first. A stored session must be opened
 before its other endpoints work. Opening it makes Kiro replay its history into
 the session's conversation. Sessions created with ``POST /sessions`` are
@@ -156,6 +156,7 @@ class SessionOut(BaseModel):
     cwd: str
     title: str | None = None  # Kiro sets this after the first prompt.
     updatedAt: str | None = None
+    createdAt: str | None = None
 
     # cwd is normalized the same way as workspace folders, so a frontend can
     # match a session to its folder by comparing the two strings.
@@ -170,6 +171,7 @@ class SessionOut(BaseModel):
             cwd=normalize_folder(summary.cwd),
             title=summary.title,
             updatedAt=summary.updated_at,
+            createdAt=summary.created_at,
         )
 
 
@@ -363,9 +365,9 @@ def create_app(
 
         session = SessionOut.of(await manager.create_session(cwd))
         await store.add_folder(cwd)
-        # Kiro only reports updatedAt in listings. A new session was just
-        # active, so it gets the current time.
-        session.updatedAt = datetime.now(UTC).isoformat()
+        # Kiro only reports the times in listings. A new session was just
+        # created and active, so both are the current time.
+        session.updatedAt = session.createdAt = datetime.now(UTC).isoformat()
         return session
 
     @app.get("/directories")

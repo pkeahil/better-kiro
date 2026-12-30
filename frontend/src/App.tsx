@@ -247,6 +247,7 @@ export default function App() {
               {(stream) => (
                 <ChatView
                   sessionId={id}
+                  session={sessions().find((session) => session.id === id)}
                   cwd={cwdOf(id)}
                   stream={stream()}
                   connection={streams.status()}

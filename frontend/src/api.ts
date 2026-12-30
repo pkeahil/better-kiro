@@ -18,6 +18,7 @@ export interface SessionInfo {
   cwd: string
   title: string | null // Kiro sets this after the first prompt.
   updatedAt: string | null // ISO 8601 timestamp
+  createdAt?: string | null
 }
 
 // The WebSocket address of the same server, for the event stream.

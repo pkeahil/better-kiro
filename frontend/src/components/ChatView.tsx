@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from 'solid-js'
 import { cancelTurn, resolvePermission, sendPrompt } from '../api.ts'
+import type { SessionInfo } from '../api.ts'
 import type { AppDialog } from '../commands.ts'
 import type { ConnectionStatus } from '../gateway.ts'
 import type { SessionStream } from '../streams.ts'
@@ -8,10 +9,12 @@ import ChatItem from './ChatItem.tsx'
 import Composer from './Composer.tsx'
 import { SpinnerIcon } from './icons.tsx'
 import PermissionList from './PermissionList.tsx'
+import SessionInfoDialog from './SessionInfoDialog.tsx'
 import UsageDialog from './UsageDialog.tsx'
 
 interface Props {
   sessionId: string
+  session: SessionInfo | undefined
   cwd: string | undefined
   // The session's conversation. It is kept up to date from the server's event
   // stream whether or not this view is showing, so this view only displays it.
@@ -138,6 +141,7 @@ export default function ChatView(props: Props) {
         busy={props.stream.chat.busy}
         cwd={props.cwd}
         onStop={() => props.run(() => cancelTurn(props.sessionId))}
+        onShowInfo={() => setDialog('session')}
         onClose={props.onClose}
       />
 
@@ -172,6 +176,10 @@ export default function ChatView(props: Props) {
           props.run(() => resolvePermission(permissionId, optionId, reason))
         }
       />
+
+      <Show when={dialog() === 'session'}>
+        <SessionInfoDialog sessionId={props.sessionId} session={props.session} onClose={() => setDialog(null)} />
+      </Show>
 
       <Show when={dialog() === 'usage'}>
         <UsageDialog onClose={() => setDialog(null)} />

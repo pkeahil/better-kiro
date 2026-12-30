@@ -1,12 +1,13 @@
 import { Show } from 'solid-js'
 import type { ConnectionStatus } from '../gateway.ts'
-import { CloseIcon } from './icons.tsx'
+import { CloseIcon, InfoIcon } from './icons.tsx'
 
 interface Props {
   status: ConnectionStatus
   busy: boolean
   cwd: string | undefined // the session's working directory
   onStop: () => void
+  onShowInfo: () => void
   onClose: () => void
 }
 
@@ -18,8 +19,8 @@ const STATUS_LABELS: Record<ConnectionStatus, string> = {
 }
 
 // The bar above the messages: connection status and the session's directory
-// on the left; a Stop button while the agent works, and a close button, on
-// the right.
+// on the left; a Stop button while the agent works, a button for the
+// session's details, and a close button, on the right.
 export default function ChatHeader(props: Props) {
   return (
     <header class="chat-header">
@@ -39,6 +40,14 @@ export default function ChatHeader(props: Props) {
             Stop
           </button>
         </Show>
+        <button
+          class="chat-header-info-button"
+          aria-label="Session details"
+          title="Session details"
+          onClick={() => props.onShowInfo()}
+        >
+          <InfoIcon />
+        </button>
         <button
           class="chat-header-close-button"
           aria-label="Close session"

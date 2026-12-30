@@ -10,7 +10,7 @@
 import type { KiroCommand } from './chat.ts'
 
 // A dialog an app command can open.
-export type AppDialog = 'usage'
+export type AppDialog = 'usage' | 'session'
 
 // What an app command can do.
 export interface CommandContext {
