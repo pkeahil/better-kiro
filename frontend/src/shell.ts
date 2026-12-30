@@ -20,7 +20,14 @@ function loadParser(): Promise<Parse> {
     const processor = getProcessor(() => fetch(wasmUrl))
     return (text: string) => processor(text)
   })
+  // A failed download is tried again next time, not remembered.
+  parser.catch(() => (parser = null))
   return parser
+}
+
+// Downloads and starts the parser, so the first command isn't waiting for it.
+export async function preloadParser(): Promise<void> {
+  await loadParser()
 }
 
 // The command laid out, with the parts that are shown differently. The laid

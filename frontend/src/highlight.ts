@@ -64,7 +64,16 @@ function getHighlighter(): Promise<HighlighterCore> {
     langs: [],
     engine: createJavaScriptRegexEngine(),
   })
+  // A failed download is tried again next time, not remembered.
+  highlighter.catch(() => (highlighter = null))
   return highlighter
+}
+
+// Downloads and starts Shiki and the shell grammar, so the first command or
+// file isn't waiting for them. Other languages load when they are first used.
+export async function preloadHighlighter(): Promise<void> {
+  const shiki = await getHighlighter()
+  await shiki.loadLanguage(bundledLanguages.shellscript)
 }
 
 // ---- Tokens ---------------------------------------------------------------------
