@@ -1026,6 +1026,11 @@ textarea {
 .tool-call {
   max-width: 48rem; /* as wide as the messages */
   min-width: 0;
+  /* When a row opens and the view scrolls to show it (ToolCall.tsx), it stops
+     this far short of the bottom edge, so there is room under the row and it
+     doesn't look cut off. A row too tall for the view still stops with its
+     header at the top. */
+  scroll-margin-bottom: var(--space-4);
   color: var(--color-text-muted);
   font-size: var(--text-md);
 }
