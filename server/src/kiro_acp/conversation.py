@@ -343,6 +343,13 @@ class Conversation:
         if isinstance(tool_call_id, str):
             permission["toolCallId"] = tool_call_id
 
+        # A file tool's request carries only its title. What it would change
+        # is in the tool call that came just before it, so the prompt can show
+        # that, and the user can see what they are allowing.
+        tool = self._tool_item(tool_call_id)
+        if tool is not None and "edit" in tool:
+            permission["edit"] = dict(tool["edit"])
+
         subagent = (data.get("requester") or {}).get("subagent") or {}
         position = self._subagents.get(subagent.get("agentSubtaskId"))
         if position is None and isinstance(tool_call_id, str):
@@ -359,6 +366,15 @@ class Conversation:
 
         self.permissions.append(permission)
         return [{"change": "permission_added", "permission": dict(permission)}]
+
+    def _tool_item(self, tool_call_id: Any) -> JSON | None:
+        """The tool call's item, in the conversation or in a sub-agent's."""
+        place = self._tool_positions.get(tool_call_id)
+        if place is None:
+            return None
+        position, child = place
+        item = self.items[position]
+        return item if child is None else item["children"][child]
 
     def _remove_permission(self, permission_id: str) -> list[JSON]:
         before = len(self.permissions)

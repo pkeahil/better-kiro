@@ -57,6 +57,7 @@ export interface PermissionRequest {
   options: PermissionOption[]
   toolName?: string // the tool the agent wants to use, when Kiro says
   command?: string // the shell command it is about to run, when Kiro says
+  edit?: FileEdit // what a file tool would write or change
   toolCallId?: string // the tool call it is for
   // Set when a sub-agent's tool call asks: the sub-agent's name and its call.
   agentName?: string

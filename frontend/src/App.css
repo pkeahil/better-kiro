@@ -1666,6 +1666,11 @@ textarea {
   scrollbar-width: none; /* hidden; scrolling still works */
 }
 
+.permission-edit {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
 .permission-option-button {
   padding: 0.35rem 0.8rem;
   background: var(--color-accent-subtle);

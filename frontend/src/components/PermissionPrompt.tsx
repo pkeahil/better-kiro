@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { PermissionRequest } from '../chat.ts'
+import FileEdit from './FileEdit.tsx'
 import ShellCommand from './ShellCommand.tsx'
 
 interface Props {
@@ -53,6 +54,16 @@ export default function PermissionPrompt(props: Props) {
         {(command) => (
           <div class="permission-command">
             <ShellCommand command={command()} />
+          </div>
+        )}
+      </Show>
+
+      {/* What a file tool would write or change. Whether a file already
+          exists isn't known yet, so a new file isn't shown in green. */}
+      <Show when={props.request.edit}>
+        {(edit) => (
+          <div class="permission-edit">
+            <FileEdit edit={edit()} isNew={false} />
           </div>
         )}
       </Show>
