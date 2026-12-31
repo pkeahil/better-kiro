@@ -100,7 +100,7 @@ export interface ChatState {
 export interface ContextPart {
   tokens: number
   percent: number // of the whole window
-  items?: { name: string; tokens: number }[] // the files, for the files parts
+  items?: { name: string; tokens: number }[] // the files, for the files parts. Not shown yet
   builtin?: { tokens: number; percent: number } // tools: Kiro's own and MCP servers'
   mcp?: { tokens: number; percent: number }
 }

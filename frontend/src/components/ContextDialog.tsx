@@ -12,6 +12,8 @@ interface Props {
 }
 
 // What fills the session's context window, and what the session has cost.
+// Each part is one line. The files in a part (ContextPart.items) are not
+// listed, since there can be many; they could be expanded from the part later.
 export default function ContextDialog(props: Props) {
   return (
     <Dialog title="Context" onClose={props.onClose}>
@@ -40,18 +42,6 @@ export default function ContextDialog(props: Props) {
                   <span class="context-part-tokens">{formatTokens(item.part.tokens)}</span>
                   <span class="context-part-percent">{formatPercent(item.part.percent)}</span>
                 </div>
-                <Show when={item.part.items && item.part.items.length > 0}>
-                  <ul class="context-part-items">
-                    <For each={item.part.items}>
-                      {(file) => (
-                        <li class="context-part-item">
-                          <span class="context-part-item-name">{file.name}</span>
-                          <span class="context-part-item-tokens">{file.tokens.toLocaleString()}</span>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </Show>
               </li>
             )}
           </For>
