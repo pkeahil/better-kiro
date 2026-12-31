@@ -25,6 +25,9 @@
   --color-success-subtle: #e6f4ec;
   --color-warning: #b7791f;
 
+  /* The scrollbar's thumb, while the pointer is over the area it scrolls. */
+  --color-scrollbar-thumb: rgb(0 0 0 / 0.3);
+
   --color-thought: #7a4fc9;
   --color-thought-subtle: #f4effc;
 
@@ -56,6 +59,8 @@
     --color-success: #5ccf8a;
     --color-success-subtle: #1e3328;
     --color-warning: #e3b34f;
+
+    --color-scrollbar-thumb: rgb(255 255 255 / 0.3);
 
     --color-thought: #b39cf5;
     --color-thought-subtle: #2a2440;
@@ -138,6 +143,30 @@ textarea {
   display: grid;
   grid-template-columns: var(--sidebar-width, 260px) auto 1fr;
   height: 100vh;
+}
+
+/* ---- Scrollbars ----
+   Every area that scrolls has a thin scrollbar that is invisible until the
+   pointer is over the area, like in Discord and VS Code. Scrolling works
+   either way. Each of these rules sets `scrollbar-width: thin` and a
+   transparent thumb, and this one shows the thumb on hover. An area that
+   scrolls must be in this list. */
+.folder-list:hover,
+.tab-bar:hover,
+.chat-messages:hover,
+.md-code-block:hover,
+.md-table:hover,
+.tool-call-input:hover,
+.shell-command-plain:hover,
+.file-edit-code:hover,
+.tool-output-text:hover,
+.shell-command:hover,
+.permission-command:hover,
+.permission-list-rows:hover,
+.command-menu:hover,
+.path-input-suggestions:hover,
+.open-session-list:hover {
+  scrollbar-color: var(--color-scrollbar-thumb) transparent;
 }
 
 /* ==========================================================================
@@ -267,7 +296,8 @@ textarea {
   margin: 0;
   padding: 0;
   overflow-y: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   list-style: none;
 }
 
@@ -482,7 +512,8 @@ textarea {
   overflow-x: auto;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
 }
 
 .tab {
@@ -766,7 +797,8 @@ textarea {
   gap: 0.75rem;
   padding: 1.25rem;
   overflow-y: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
 }
 
 /* While the history is still arriving, the messages are laid out but not
@@ -1063,7 +1095,8 @@ textarea {
   margin: 0;
   padding: 0.75rem 0.9rem;
   overflow-x: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   background: var(--color-background);
   border: 1px solid var(--color-border);
   border-radius: 6px;
@@ -1084,7 +1117,8 @@ textarea {
   max-width: 100%;
   margin: 0 0 0.75em;
   overflow-x: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   border-collapse: collapse;
   font-size: 0.9rem;
 }
@@ -1252,7 +1286,8 @@ textarea {
   min-width: 0;
   margin: 0;
   overflow-x: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   color: var(--color-text);
   font-family: ui-monospace, monospace;
   font-size: var(--text-sm);
@@ -1520,7 +1555,8 @@ textarea {
   margin: 0;
   max-height: calc(20 * 1.5em); /* about 20 lines, then it scrolls */
   overflow: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   color: var(--color-text);
   font-family: ui-monospace, monospace;
   font-size: var(--text-sm);
@@ -1569,7 +1605,8 @@ textarea {
   min-width: 0;
   max-height: calc(20 * 1.5em);
   overflow: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   font-size: var(--text-sm);
 }
 
@@ -1681,7 +1718,8 @@ textarea {
   margin: 0;
   max-height: calc(20 * 1.5em); /* about 20 lines, then it scrolls */
   overflow: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   color: var(--color-text-muted);
   font-family: ui-monospace, monospace;
   font-size: var(--text-sm);
@@ -1705,7 +1743,8 @@ textarea {
   margin: 0;
   padding: var(--space-2) var(--space-3);
   overflow-x: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   background: var(--color-background);
   border-left: 2px solid var(--color-accent);
   border-radius: 4px;
@@ -1760,7 +1799,8 @@ textarea {
   min-width: 0;
   max-height: 14rem;
   overflow-y: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
 }
 
 .permission-url {
@@ -1887,7 +1927,8 @@ textarea {
   margin: 0;
   padding: 0;
   overflow-y: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   list-style: none;
 }
 
@@ -2058,7 +2099,8 @@ textarea {
   margin: 0;
   padding: 0.25rem;
   overflow-y: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 8px;
@@ -2543,7 +2585,8 @@ textarea {
   margin: 0;
   padding: 0.25rem;
   overflow-y: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 6px;
@@ -2582,7 +2625,8 @@ textarea {
   margin: 0;
   padding: 0;
   overflow-y: auto;
-  scrollbar-width: none; /* hidden; scrolling still works */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent; /* shows on hover, see Scrollbars */
   list-style: none;
 }
 
