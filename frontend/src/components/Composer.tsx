@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from 'solid-js'
+import { createMemo, createSignal, flush, For, Show } from 'solid-js'
 import type { KiroCommand } from '../chat.ts'
 import { optionOf } from '../configOptions.ts'
 import {
@@ -60,11 +60,24 @@ export default function Composer(props: Props) {
   const entries = createMemo(() => entriesFor(draft()))
   const menuOpen = () => !menuClosed() && notice() === null && entries().length > 0
 
+  // Scrolls the menu so the row is in view. The menu scrolls when it has more
+  // rows than fit (the models are about 25), and the arrow keys move the
+  // highlight to rows that are out of view. Only done for the keyboard: for
+  // the mouse, scrolling under the pointer would make the next row highlighted.
+  const revealRow = (index: number) => {
+    document.getElementById(`command-menu-${index}`)?.scrollIntoView({ block: 'nearest' })
+  }
+
   const changeDraft = (value: string) => {
+    const first = firstHighlighted(entriesFor(value))
     setDraft(value)
-    setHighlighted(firstHighlighted(entriesFor(value)))
+    setHighlighted(first)
     setMenuClosed(false)
     setNotice(null)
+    // The list is new, and starts at the current choice, which can be far
+    // down it. Show the rows now, so there is a row to scroll to.
+    flush()
+    revealRow(first)
   }
 
   // Changes a setting, unless the agent is working.
@@ -148,7 +161,9 @@ export default function Composer(props: Props) {
       const count = entries().length
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
-        setHighlighted((index) => (index + (e.key === 'ArrowDown' ? 1 : -1) + count) % count)
+        const next = (highlighted() + (e.key === 'ArrowDown' ? 1 : -1) + count) % count
+        setHighlighted(next)
+        revealRow(next)
         return
       }
       if (e.key === 'Tab') {
