@@ -44,6 +44,17 @@ sub-agent (``agentName`` and ``agentToolCallId``).
   replaced: choosing a model with effort levels adds ``effortLevel``, and
   choosing one without removes it.
 
+* ``context``: how full the session's context window is, or null until Kiro
+  says: ``{"percentage", "summarizationThreshold", "breakdown"}``. ``percentage``
+  is of the window, from 0 to 100. Kiro summarizes the conversation at
+  ``summarizationThreshold`` (80). ``breakdown`` says what fills it, as
+  ``{category: {"tokens", "percent", ...}}`` for ``contextFiles`` (with the
+  ``items``, each file's ``name`` and ``tokens``), ``tools``, ``memory``,
+  ``kiroResponses``, ``yourPrompts`` and ``sessionFiles``. Kiro sends the
+  breakdown with some updates and not others, so the latest one is kept.
+* ``sessionCredits``: the credits the whole session has used, or null until
+  Kiro says. Kiro keeps this across a quit, and replays it on load.
+
 ``Conversation.apply`` takes one event and returns the changes it made, as small
 dicts that a frontend can apply to its own copy. The changes are:
 
@@ -58,6 +69,8 @@ dicts that a frontend can apply to its own copy. The changes are:
 * ``{"change": "busy", "busy": true}``
 * ``{"change": "commands", "commands": [...]}``  the whole new list
 * ``{"change": "config_options", "configOptions": [...]}``  the whole new list
+* ``{"change": "context", "context": {...}}``  the whole new context usage
+* ``{"change": "session_credits", "credits": 0.15}``  the new total
 
 Events that don't change anything shown (most of what Kiro sends, such as
 status and usage updates) produce no changes.
@@ -66,7 +79,12 @@ The events are of two kinds. ``update`` carries one of Kiro's ``session/update``
 notifications. The rest are created by this server: ``user_message``,
 ``turn_start``, ``turn_end``, ``error``, ``permission_request``,
 ``permission_resolved`` and ``session_config`` (``{"configOptions"}``, from a
-session's creation or load). When a stored session is loaded, Kiro replays only its
+session's creation or load).
+
+Besides messages and tool calls, an item can be a ``turn_summary``:
+``{"kind": "turn_summary", "credits", "elapsedMs"}``, added when a turn ends
+(Kiro's ``turn_completion``), with what the turn cost and how long it took.
+Either may be null. When a stored session is loaded, Kiro replays only its
 own kind, which is why a replayed prompt arrives as ``user_message_chunk``.
 """
 
@@ -94,6 +112,8 @@ class Conversation:
         self.busy = False
         self.commands: list[JSON] = []
         self.config_options: list[JSON] = []
+        self.context: JSON | None = None
+        self.session_credits: float | None = None
         # Where each tool call is, to find it again fast: the position of its
         # item, and its place in that item's children if it is a sub-agent's.
         self._tool_positions: dict[str, tuple[int, int | None]] = {}
@@ -117,6 +137,8 @@ class Conversation:
                 "busy": self.busy,
                 "commands": self.commands,
                 "configOptions": self.config_options,
+                "context": self.context,
+                "sessionCredits": self.session_credits,
             },
             ensure_ascii=False,
         )
@@ -189,7 +211,65 @@ class Conversation:
         if kind == "config_option_update":
             return self._set_config_options(update.get("configOptions") or [])
 
+        if kind == "session_info_update":
+            return self._apply_session_info(update)
+
         return []
+
+    def _apply_session_info(self, update: JSON) -> list[JSON]:
+        """Kiro's ``session_info_update`` carries many things, told apart by
+        ``_meta.kiro.kind``. Three are used: ``context_usage`` (how full the
+        context is), ``turn_completion`` (what a turn cost) and
+        ``session_usage`` (what the session has cost in all). A sub-agent has
+        its own context and costs, so what carries its id is left out."""
+        meta = ((update.get("_meta") or {}).get("kiro")) or {}
+        if _subtask_id(update) is not None:
+            return []
+
+        kind = meta.get("kind")
+        if kind == "context_usage":
+            return self._set_context(meta)
+        if kind == "turn_completion":
+            return self._add_turn_summary(meta)
+        if kind == "session_usage":
+            return self._set_session_credits(meta)
+        return []
+
+    def _set_context(self, meta: JSON) -> list[JSON]:
+        usage = meta.get("contextUsage") if isinstance(meta.get("contextUsage"), dict) else {}
+        percentage = usage.get("usagePercentage", meta.get("usagePercentage"))
+        if not _is_number(percentage):
+            return []
+
+        # Some updates carry only the percentage. What they leave out is kept
+        # from the update before, until a newer one has it.
+        before = self.context or {}
+        threshold = usage.get("summarizationThreshold", meta.get("summarizationThreshold"))
+        breakdown = meta.get("breakdown")
+        context: JSON = {
+            "percentage": percentage,
+            "summarizationThreshold": threshold if _is_number(threshold) else before.get("summarizationThreshold"),
+            "breakdown": breakdown if isinstance(breakdown, dict) else before.get("breakdown"),
+        }
+        if context == self.context:
+            return []
+        self.context = context
+        return [{"change": "context", "context": context}]
+
+    def _add_turn_summary(self, meta: JSON) -> list[JSON]:
+        credits = _credits(meta.get("promptTurnSummaries"))
+        elapsed = meta.get("elapsedTime")
+        elapsed_ms = elapsed if _is_number(elapsed) else None
+        if credits is None and elapsed_ms is None:
+            return []
+        return self._add_item({"kind": "turn_summary", "credits": credits, "elapsedMs": elapsed_ms})
+
+    def _set_session_credits(self, meta: JSON) -> list[JSON]:
+        credits = _credits(meta.get("credits"))
+        if credits is None or credits == self.session_credits:
+            return []
+        self.session_credits = credits
+        return [{"change": "session_credits", "credits": credits}]
 
     def _set_config_options(self, options: list[Any]) -> list[JSON]:
         """Replace the settings with the ones from Kiro's list that the app
@@ -445,6 +525,19 @@ def _tool_name(update: JSON) -> str:
     if match:
         return match.group(1)
     return update.get("kind") or "tool"
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _credits(summaries: Any) -> float | None:
+    """The credits in Kiro's list of usage figures, ``[{"usage": 0.02,
+    "unit": "credit"}, ...]``, added up, or None if there are none."""
+    if not isinstance(summaries, list):
+        return None
+    amounts = [s["usage"] for s in summaries if isinstance(s, dict) and _is_number(s.get("usage"))]
+    return sum(amounts) if amounts else None
 
 
 def _subtask_id(update: JSON) -> str | None:
