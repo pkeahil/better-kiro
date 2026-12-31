@@ -197,7 +197,12 @@ export default function ChatView(props: Props) {
       <Composer
         disabled={props.stream.chat.busy}
         commands={props.stream.chat.commands}
-        commandContext={{ openDialog: setDialog }}
+        commandContext={{
+          openDialog: setDialog,
+          configOptions: props.stream.chat.configOptions,
+          busy: props.stream.chat.busy,
+          setConfigOption: (optionId, value) => props.run(() => setConfigOption(props.sessionId, optionId, value)),
+        }}
         onSend={(text) => props.run(() => sendPrompt(props.sessionId, text))}
       />
     </>

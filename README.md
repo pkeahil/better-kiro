@@ -24,7 +24,7 @@ Also:
 - Sessions are grouped by folder. Each folder can start a new session or open one of its older sessions, and folders and sessions can be hidden from the sidebar without deleting anything from Kiro. The view is stored in `~/.config/better-kiro/workspace.json` (or under `$XDG_CONFIG_HOME`), so every frontend shows the same folders.
 - New sessions are started from a dialog with folder completion for the working directory.
 - Sub-agents show as one tool call with their own tool calls nested inside, a live "now: …" line while they work, and their final report. A sub-agent's permission request says which sub-agent is asking.
-- Typing `/` in the message box opens a menu of commands: Kiro's skills and custom agents for the session, and the app's own `/usage`, which shows your plan and credits. App commands are listed in `frontend/src/commands.ts`.
+- Typing `/` in the message box opens a menu of commands: Kiro's skills and custom agents for the session, and the app's own commands: `/usage` shows your plan and credits, and `/model`, `/agent` and `/effort` change the session's model, agent and effort level (after `/model ` the menu lists the choices, with each model's credit rate; Tab completes a name and Enter applies it). `/effort` is greyed out for a model that has no effort levels. The same settings are in the session details dialog (the ⓘ button), and the header shows them. App commands are listed in `frontend/src/commands.ts`.
 - Replies stream in as they are written. The view only follows new text if you are already at the bottom.
 - Light and dark themes follow your OS setting.
 - The sidebar can be resized by dragging.
@@ -99,6 +99,7 @@ The server owns the `kiro-cli acp` process. The frontend sends commands as `POST
 | `POST /sessions/{id}/open`        | Resume a stored session, and put it back in the sidebar.        |
 | `POST /sessions/{id}/prompt`      | Send a message.                                                  |
 | `POST /sessions/{id}/cancel`      | Stop the current turn.                                           |
+| `PUT /sessions/{id}/config/{option}` | Change the session's `model`, `mode` (agent) or `effortLevel`.  |
 | `GET /sessions/{id}/items?before=` | Older items of a conversation, for scrolling up.                |
 | `WS /ws?v=2`                      | The conversations of every session the page subscribes to.       |
 | `POST /permissions/{id}`          | Answer a permission request, optionally with a reason to decline. |

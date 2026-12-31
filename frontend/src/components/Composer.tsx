@@ -1,6 +1,19 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { KiroCommand } from '../chat.ts'
-import { entryLabel, menuEntries, typedCommand, type CommandContext, type MenuEntry } from '../commands.ts'
+import { optionOf } from '../configOptions.ts'
+import {
+  choiceEntries,
+  entryLabel,
+  firstHighlighted,
+  isSettingCommand,
+  menuEntries,
+  resolveChoice,
+  settingCommand,
+  typedArgument,
+  typedCommand,
+  type CommandContext,
+  type MenuEntry,
+} from '../commands.ts'
 
 interface Props {
   disabled: boolean
@@ -19,38 +32,114 @@ interface Props {
 // Up and Down move, Tab or Enter chooses, and Escape closes it. Choosing one
 // of Kiro's commands puts "/name " in the box; choosing one of the app's
 // commands runs it straight away.
+//
+// /model, /agent and /effort take a choice. Choosing one of those puts
+// "/model " in the box, and the menu then lists the model choices. Typing
+// narrows them. Enter changes the setting to the highlighted choice, and Tab
+// completes its name in the box without changing anything yet, like a shell.
+// If the menu is closed, Enter on "/model name" checks the name instead of
+// sending it to the agent as a message, and says if it isn't one.
 export default function Composer(props: Props) {
   const [draft, setDraft] = createSignal('')
   const [highlighted, setHighlighted] = createSignal(0)
   const [menuClosed, setMenuClosed] = createSignal(false) // closed with Escape
+  // Something to tell the user, in place of the menu, until they type again.
+  const [notice, setNotice] = createSignal<string | null>(null)
   let inputEl: HTMLTextAreaElement | undefined
 
-  const entries = createMemo(() => {
-    const typed = typedCommand(draft())
-    return typed === null ? [] : menuEntries(props.commands, typed)
-  })
-  const menuOpen = () => !menuClosed() && entries().length > 0
+  const entriesFor = (text: string): MenuEntry[] => {
+    const argument = typedArgument(text)
+    if (argument) {
+      const command = settingCommand(argument.command)
+      return command ? choiceEntries(command, props.commandContext.configOptions, argument.argument) : []
+    }
+    const typed = typedCommand(text)
+    return typed === null ? [] : menuEntries(props.commands, typed, props.commandContext.configOptions)
+  }
+
+  const entries = createMemo(() => entriesFor(draft()))
+  const menuOpen = () => !menuClosed() && notice() === null && entries().length > 0
 
   const changeDraft = (value: string) => {
     setDraft(value)
-    setHighlighted(0)
+    setHighlighted(firstHighlighted(entriesFor(value)))
     setMenuClosed(false)
+    setNotice(null)
+  }
+
+  // Changes a setting, unless the agent is working.
+  const applyChoice = async (command: { optionId: string; noun: string }, value: string) => {
+    if (props.commandContext.busy) {
+      setNotice(`Wait for the current turn to finish before changing the ${command.noun}.`)
+      return
+    }
+    changeDraft('')
+    // Already the current one: nothing to change.
+    if (optionOf(props.commandContext.configOptions, command.optionId)?.currentValue === value) return
+    await props.commandContext.setConfigOption(command.optionId, value)
   }
 
   const choose = (entry: MenuEntry | undefined) => {
     if (!entry) return
-    if (entry.source === 'app') {
-      changeDraft('')
-      entry.command.run(props.commandContext)
-    } else {
-      changeDraft(`/${entry.name} `)
-      inputEl?.focus()
+    switch (entry.source) {
+      case 'app':
+        if (entry.unavailable) {
+          setNotice(entry.unavailable)
+        } else if (isSettingCommand(entry.command)) {
+          changeDraft(`/${entry.name} `) // the menu then lists its choices
+          inputEl?.focus()
+        } else {
+          changeDraft('')
+          entry.command.run(props.commandContext)
+        }
+        break
+      case 'kiro':
+        changeDraft(`/${entry.name} `)
+        inputEl?.focus()
+        break
+      case 'choice':
+        applyChoice(entry.command, entry.value)
+        break
+      case 'notice':
+        break // nothing to choose
     }
+  }
+
+  // Tab: put the highlighted choice's name in the box, to be applied with
+  // Enter. For anything else it is the same as choosing.
+  const complete = (entry: MenuEntry | undefined) => {
+    if (entry?.source === 'choice') {
+      changeDraft(`/${entry.command.name} ${entry.name}`)
+      inputEl?.focus()
+    } else {
+      choose(entry)
+    }
+  }
+
+  // Enter in the box with "/model something" in it and no menu to choose from.
+  // Returns true if it was handled, so the text isn't sent to the agent.
+  const sendSettingCommand = (text: string): boolean => {
+    const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text)
+    const command = match && settingCommand(match[1])
+    if (!match || !command) return false
+
+    const typed = (match[2] ?? '').trim()
+    if (!typed) {
+      changeDraft(`/${command.name} `) // show the choices
+      return true
+    }
+    const result = resolveChoice(command, props.commandContext.configOptions, typed)
+    if ('error' in result) setNotice(result.error)
+    else applyChoice(command, result.choice.value)
+    return true
   }
 
   const send = async () => {
     const text = draft().trim()
-    if (!text || props.disabled) return
+    if (!text) return
+    // Before the busy check, so these say why they didn't work.
+    if (sendSettingCommand(text)) return
+    if (props.disabled) return
     if (await props.onSend(text)) changeDraft('')
   }
 
@@ -62,7 +151,12 @@ export default function Composer(props: Props) {
         setHighlighted((index) => (index + (e.key === 'ArrowDown' ? 1 : -1) + count) % count)
         return
       }
-      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        complete(entries()[highlighted()])
+        return
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault()
         choose(entries()[highlighted()])
         return
@@ -87,22 +181,43 @@ export default function Composer(props: Props) {
         send()
       }}
     >
+      <Show when={notice()}>
+        {(message) => (
+          <p class="composer-notice" role="status">
+            {message()}
+          </p>
+        )}
+      </Show>
+
       <Show when={menuOpen()}>
         <ul class="command-menu" id="command-menu" role="listbox" aria-label="Commands">
           <For each={entries()}>
             {(entry, index) => (
               <li
                 id={`command-menu-${index()}`}
-                class={['command-menu-item', { highlighted: index() === highlighted() }]}
+                class={[
+                  'command-menu-item',
+                  {
+                    highlighted: index() === highlighted(),
+                    unavailable: entry.source === 'app' && !!entry.unavailable,
+                    inert: entry.source === 'notice',
+                  },
+                ]}
                 role="option"
                 aria-selected={index() === highlighted() ? 'true' : 'false'}
+                aria-disabled={entry.source === 'notice' || (entry.source === 'app' && !!entry.unavailable) ? 'true' : 'false'}
                 // Keep focus in the text box, so typing continues to work.
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setHighlighted(index())}
                 onClick={() => choose(entry)}
               >
-                <span class="command-menu-item-name">/{entry.name}</span>
-                <span class="command-menu-item-label">{entryLabel(entry)}</span>
+                <span class="command-menu-item-name">
+                  {entry.source === 'choice' || entry.source === 'notice' ? '' : '/'}
+                  {entry.name}
+                </span>
+                <Show when={entryLabel(entry)}>
+                  <span class="command-menu-item-label">{entryLabel(entry)}</span>
+                </Show>
                 <span class="command-menu-item-description">{entry.description}</span>
               </li>
             )}
