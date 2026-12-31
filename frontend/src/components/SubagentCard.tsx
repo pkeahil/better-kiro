@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show, type Element } from 'solid-js'
 import type { SubagentText, ToolItem } from '../chat.ts'
+import { formatSeconds } from '../time.ts'
 import Markdown from './Markdown.tsx'
 import ToolCall from './ToolCall.tsx'
 import ToolStatusIcon from './ToolStatusIcon.tsx'
@@ -11,14 +12,11 @@ interface Props {
   waiting: Set<string>
 }
 
-// "12s", "1m 14s", "1h 3m".
+// How long a sub-agent took, from its two timestamps, or null if not known.
 function formatDuration(startedAt?: string, endedAt?: string): string | null {
   if (!startedAt || !endedAt) return null
-  const seconds = Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 1000)
-  if (!Number.isFinite(seconds) || seconds < 0) return null
-  if (seconds < 60) return `${seconds}s`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
-  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`
+  const seconds = (Date.parse(endedAt) - Date.parse(startedAt)) / 1000
+  return Number.isFinite(seconds) && seconds >= 0 ? formatSeconds(seconds) : null
 }
 
 // The sub-agent's thinking (collapsed, like in the chat) or a message.

@@ -25,6 +25,10 @@
   --color-success-subtle: #e6f4ec;
   --color-warning: #b7791f;
 
+  /* The part of the context window that holds the user's prompts, in the
+     meter. The others use the palette's other colors. */
+  --color-context-prompts: #0e8fb0;
+
   /* The scrollbar's thumb, while the pointer is over the area it scrolls. */
   --color-scrollbar-thumb: rgb(0 0 0 / 0.3);
 
@@ -60,6 +64,7 @@
     --color-success-subtle: #1e3328;
     --color-warning: #e3b34f;
 
+    --color-context-prompts: #4cc3e0;
     --color-scrollbar-thumb: rgb(255 255 255 / 0.3);
 
     --color-thought: #b39cf5;
@@ -726,6 +731,63 @@ textarea {
   outline-offset: -2px;
 }
 
+/* How full the context window is, and what the session has cost, in the
+   header. The dot and the number are green, yellow or red as the window fills
+   (see contextLevel). */
+.context-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: none;
+  color: var(--color-text-muted);
+  border: none;
+  border-radius: 4px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.context-chip:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.context-chip:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.context-chip-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  background: var(--color-success);
+  border-radius: 50%;
+}
+
+.context-chip.warn .context-chip-dot {
+  background: var(--color-warning);
+}
+
+.context-chip.high .context-chip-dot {
+  background: var(--color-danger);
+}
+
+.context-chip-percent {
+  color: var(--color-success);
+  font-weight: 500;
+}
+
+.context-chip.warn .context-chip-percent {
+  color: var(--color-warning);
+}
+
+.context-chip.high .context-chip-percent {
+  color: var(--color-danger);
+}
+
 .chat-header-info-button {
   display: inline-flex;
   align-items: center;
@@ -872,6 +934,16 @@ textarea {
   border-radius: 10px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+/* The line under a turn's last message: what it cost and how long it took.
+   Pulled up under the message it belongs to. */
+.turn-footer {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  padding-left: 0.85rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .message-error {
@@ -2309,6 +2381,174 @@ textarea {
 /* ==========================================================================
    Dialogs
    ========================================================================== */
+
+/* ---- Context (src/components/ContextDialog.tsx) ---- */
+
+.context-summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.context-summary-percent {
+  color: var(--color-success);
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.context-summary-percent.warn {
+  color: var(--color-warning);
+}
+
+.context-summary-percent.high {
+  color: var(--color-danger);
+}
+
+.context-summary-text {
+  color: var(--color-text-muted);
+}
+
+/* The window as a bar. Each part that fills it is a section, to scale. */
+.context-meter {
+  position: relative;
+  display: flex;
+  height: 0.75rem;
+  margin: var(--space-3) 0;
+  overflow: hidden;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.context-meter-section {
+  flex-shrink: 0;
+  min-width: 2px; /* a part with something in it is always visible */
+  height: 100%;
+}
+
+/* Where Kiro summarizes the conversation. */
+.context-meter-threshold {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-text-muted);
+  opacity: 0.7;
+}
+
+/* One color for each part, in the meter and beside its name in the list. */
+.context-color-contextFiles {
+  background: var(--color-accent);
+}
+
+.context-color-tools {
+  background: var(--color-thought);
+}
+
+.context-color-memory {
+  background: var(--color-warning);
+}
+
+.context-color-kiroResponses {
+  background: var(--color-success);
+}
+
+.context-color-yourPrompts {
+  background: var(--color-context-prompts);
+}
+
+.context-color-sessionFiles {
+  background: var(--color-neutral-button);
+}
+
+.context-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.context-part-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.context-swatch {
+  flex-shrink: 0;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+}
+
+.context-part-label {
+  flex: 1;
+}
+
+.context-part-tokens {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.context-part-percent {
+  min-width: 3.5rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* The files in a part, under its name. */
+.context-part-items {
+  margin: var(--space-1) 0 0 calc(0.7rem + var(--space-2));
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.context-part-item {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.context-part-item-name {
+  min-width: 0;
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+.context-part-item-tokens {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-credits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.context-credits-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.context-credits-label {
+  color: var(--color-text-muted);
+}
+
+.context-credits-value {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
 
 /* ---- Session details (src/components/SessionInfoDialog.tsx) ---- */
 

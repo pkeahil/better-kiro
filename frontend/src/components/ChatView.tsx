@@ -10,6 +10,7 @@ import ChatItem from './ChatItem.tsx'
 import Composer from './Composer.tsx'
 import { SpinnerIcon } from './icons.tsx'
 import PermissionList from './PermissionList.tsx'
+import ContextDialog from './ContextDialog.tsx'
 import SessionInfoDialog from './SessionInfoDialog.tsx'
 import UsageDialog from './UsageDialog.tsx'
 
@@ -56,6 +57,17 @@ export default function ChatView(props: Props) {
     return ids
   })
   let messagesEl: HTMLDivElement | undefined
+
+  // What the newest turn that says what it cost, cost. Only the newest items
+  // are on the page, which is the end of the conversation, where it is.
+  const lastTurnCredits = () => {
+    const items = props.stream.chat.items
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i]
+      if (item.kind === 'turn_summary' && item.credits !== null) return item.credits
+    }
+    return null
+  }
 
   // Between sending a prompt and the first thing coming back (text, thinking
   // or a tool call), the user's message is the last item.
@@ -142,6 +154,9 @@ export default function ChatView(props: Props) {
         busy={props.stream.chat.busy}
         cwd={props.cwd}
         settings={settingsSummary(props.stream.chat.configOptions)}
+        context={props.stream.chat.context}
+        sessionCredits={props.stream.chat.sessionCredits}
+        onShowContext={() => setDialog('context')}
         onStop={() => props.run(() => cancelTurn(props.sessionId))}
         onShowInfo={() => setDialog('session')}
         onClose={props.onClose}
@@ -178,6 +193,17 @@ export default function ChatView(props: Props) {
           props.run(() => resolvePermission(permissionId, optionId, reason))
         }
       />
+
+      <Show when={dialog() === 'context' && props.stream.chat.context}>
+        {(context) => (
+          <ContextDialog
+            context={context()}
+            sessionCredits={props.stream.chat.sessionCredits}
+            lastTurnCredits={lastTurnCredits()}
+            onClose={() => setDialog(null)}
+          />
+        )}
+      </Show>
 
       <Show when={dialog() === 'session'}>
         <SessionInfoDialog

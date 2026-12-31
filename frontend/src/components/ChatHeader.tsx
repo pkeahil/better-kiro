@@ -1,5 +1,7 @@
 import { Show } from 'solid-js'
 import type { ConnectionStatus } from '../gateway.ts'
+import type { ContextUsage } from '../chat.ts'
+import ContextChip from './ContextChip.tsx'
 import { CloseIcon, InfoIcon } from './icons.tsx'
 
 interface Props {
@@ -7,8 +9,11 @@ interface Props {
   busy: boolean
   cwd: string | undefined // the session's working directory
   settings: string // "model · agent · effort", empty if not known
+  context: ContextUsage | null
+  sessionCredits: number | null
   onStop: () => void
   onShowInfo: () => void
+  onShowContext: () => void
   onClose: () => void
 }
 
@@ -20,9 +25,9 @@ const STATUS_LABELS: Record<ConnectionStatus, string> = {
 }
 
 // The bar above the messages: connection status and the session's directory
-// on the left; on the right, the session's model, agent and effort, a Stop
-// button while the agent works, a button for the session's details, and a
-// close button.
+// on the left; on the right, the session's model, agent and effort, how full
+// its context is and what it has cost, a Stop button while the agent works, a
+// button for the session's details, and a close button.
 export default function ChatHeader(props: Props) {
   return (
     <header class="chat-header">
@@ -44,6 +49,11 @@ export default function ChatHeader(props: Props) {
           >
             {props.settings}
           </button>
+        </Show>
+        <Show when={props.context}>
+          {(context) => (
+            <ContextChip context={context()} sessionCredits={props.sessionCredits} onClick={() => props.onShowContext()} />
+          )}
         </Show>
         <Show when={props.busy}>
           <span class="busy-label">Working…</span>

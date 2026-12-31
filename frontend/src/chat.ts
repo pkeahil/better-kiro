@@ -50,6 +50,8 @@ export type ChatItem =
   | { kind: 'thought'; text: string }
   | ToolItem
   | { kind: 'error'; message: string }
+  // The end of a turn: what it cost and how long it took. Either can be null.
+  | { kind: 'turn_summary'; credits: number | null; elapsedMs: number | null }
 
 export interface PermissionOption {
   optionId: string
@@ -90,7 +92,34 @@ export interface ChatState {
   busy: boolean // true while the agent is working on a prompt
   commands: KiroCommand[]
   configOptions: ConfigOption[]
+  context: ContextUsage | null // how full the context window is, once Kiro says
+  sessionCredits: number | null // what the whole session has cost, once Kiro says
 }
+
+// One part of what fills the context window.
+export interface ContextPart {
+  tokens: number
+  percent: number // of the whole window
+  items?: { name: string; tokens: number }[] // the files, for the files parts
+  builtin?: { tokens: number; percent: number } // tools: Kiro's own and MCP servers'
+  mcp?: { tokens: number; percent: number }
+}
+
+// How full the session's context window is. Kiro summarizes the conversation
+// at summarizationThreshold. The breakdown is missing until Kiro sends one.
+export interface ContextUsage {
+  percentage: number // 0 to 100
+  summarizationThreshold: number | null
+  breakdown: Partial<Record<ContextCategory, ContextPart>> | null
+}
+
+export type ContextCategory =
+  | 'contextFiles'
+  | 'tools'
+  | 'memory'
+  | 'kiroResponses'
+  | 'yourPrompts'
+  | 'sessionFiles'
 
 // One thing a setting can be: a model, an agent or an effort level.
 export interface ConfigChoice {
@@ -111,7 +140,16 @@ export interface ConfigOption {
 }
 
 export function initialChatState(): ChatState {
-  return { start: 0, items: [], permissions: [], busy: false, commands: [], configOptions: [] }
+  return {
+    start: 0,
+    items: [],
+    permissions: [],
+    busy: false,
+    commands: [],
+    configOptions: [],
+    context: null,
+    sessionCredits: null,
+  }
 }
 
 // One change to a conversation. Items are only ever added at the end or
@@ -126,6 +164,8 @@ export type Change =
   | { change: 'busy'; busy: boolean }
   | { change: 'commands'; commands: KiroCommand[] } // the whole new list
   | { change: 'config_options'; configOptions: ConfigOption[] } // the whole new list
+  | { change: 'context'; context: ContextUsage } // the whole new usage
+  | { change: 'session_credits'; credits: number }
 
 // An update to an item older than what the page holds.
 export interface MissedUpdate {
@@ -179,6 +219,14 @@ export function applyChanges(state: ChatState, changes: Change[]): MissedUpdate[
 
       case 'config_options':
         state.configOptions = change.configOptions
+        break
+
+      case 'context':
+        state.context = change.context
+        break
+
+      case 'session_credits':
+        state.sessionCredits = change.credits
         break
     }
   }

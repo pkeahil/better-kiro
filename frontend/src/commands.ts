@@ -14,7 +14,7 @@ import type { ConfigChoice, ConfigOption, KiroCommand } from './chat.ts'
 import { optionOf, rateLabel } from './configOptions.ts'
 
 // A dialog an app command can open.
-export type AppDialog = 'usage' | 'session'
+export type AppDialog = 'usage' | 'session' | 'context'
 
 // What an app command can do.
 export interface CommandContext {

@@ -22,6 +22,14 @@ export function timeAgo(isoTimestamp: string | null, now: number): string {
   return 'now'
 }
 
+// A length of time: "12s", "1m 14s", "1h 3m".
+export function formatSeconds(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.round(totalSeconds))
+  if (seconds < 60) return `${seconds}s`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`
+}
+
 // The full local date and time, for a tooltip.
 export function fullDate(isoTimestamp: string | null): string {
   if (!isoTimestamp) return ''
