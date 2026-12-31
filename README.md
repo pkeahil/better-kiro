@@ -10,7 +10,7 @@ Everything runs on your machine, with your own Kiro login.
 
 ![A permission prompt asking to run a shell command](docs/images/permission-prompt.png)
 
-**Readable shell commands.** Long commands are split over several lines at pipes, `&&`/`||` and flags, without changing what they do. Each tool call collapses to one line and expands to show the command and its output.
+**Readable shell commands.** Long commands are split over several lines at pipes, `&&`/`||` and flags, and loops, `if` and `case` are laid out with their bodies indented, without changing what they do. Commands are highlighted as shell scripts, a leading `cd <dir> &&` is dimmed, and code inside a command is highlighted in its own language: a heredoc body (`python3 - <<'EOF'`, `cat > file.ts <<'EOF'`) or a quoted script (`python3 -c '…'`, `node -e '…'`, `jq`, `awk`, SQL clients). Each tool call collapses to one line and expands to show the command and its output, each in its own window that scrolls, with a Copy button.
 
 ![A tool call expanded to show a multi-line shell command](docs/images/shell-command.png)
 
@@ -18,16 +18,36 @@ Everything runs on your machine, with your own Kiro login.
 
 ![An expanded thinking block](docs/images/thinking.png)
 
+**File writes and edits as code.** A file the agent writes is shown highlighted for its language. A replacement is shown as a diff with line numbers and the lines around it (when the edit is seen live, or from Kiro's saved copy of the file when a session is loaded), and the permission prompt shows what a write or replace would change before you approve it.
+
+**How full the context is, and what it costs.** The header shows how much of the context window the session uses, green below 50%, yellow up to 80% (where Kiro summarizes the conversation) and red after, next to the credits the whole session has used. Each turn ends with its own credits and time. Clicking the chip opens the breakdown.
+
+![The chat, with the context usage and credits in the header and a turn's credits under its last message](docs/images/chat-context-and-credits.png)
+
+![The context dialog: the window as a bar, with what fills it, and the session's credits](docs/images/context-dialog.png)
+
+**Session details, and changing the model.** The ⓘ button opens the session's title, times, ID and folder, lists to change its model, agent and effort level, and commands to continue it or look inside it from a terminal, each with a Copy button.
+
+![The session details dialog](docs/images/session-details-dialog.png)
+
+**Slash commands.** Typing `/` lists Kiro's skills and agents and the app's own commands. `/model`, `/agent` and `/effort` list their choices once you type a space, filtering as you type.
+
+![The slash command menu](docs/images/command-menu.png)
+
+**Your plan and credits.** The Usage button at the bottom of the sidebar (or `/usage`) shows your plan, the credits used this cycle and any bonus credits.
+
+![The usage dialog](docs/images/usage-dialog.png)
+
 Also:
 
 - Resume any session stored by Kiro, including ones started in Kiro CLI. Its history is replayed into the chat.
 - Sessions are grouped by folder. Each folder can start a new session or open one of its older sessions, and folders and sessions can be hidden from the sidebar without deleting anything from Kiro. The view is stored in `~/.config/better-kiro/workspace.json` (or under `$XDG_CONFIG_HOME`), so every frontend shows the same folders.
 - New sessions are started from a dialog with folder completion for the working directory.
-- Sub-agents show as one tool call with their own tool calls nested inside, a live "now: …" line while they work, and their final report. A sub-agent's permission request says which sub-agent is asking.
+- Sub-agents show as one card: its report first, then its Activity (its thinking, messages and tool calls, in order) and the Task it was given as dropdowns, with a live "now: …" line while it works. A sub-agent's permission request says which sub-agent is asking.
 - Typing `/` in the message box opens a menu of commands: Kiro's skills and custom agents for the session, and the app's own commands: `/usage` shows your plan and credits, and `/model`, `/agent` and `/effort` change the session's model, agent and effort level (after `/model ` the menu lists the choices, with each model's credit rate; Tab completes a name and Enter applies it). `/effort` is greyed out for a model that has no effort levels. The same settings are in the session details dialog (the ⓘ button), and the header shows them. App commands are listed in `frontend/src/commands.ts`.
-- Replies stream in as they are written. The view only follows new text if you are already at the bottom.
+- Replies stream in as they are written. The view only follows new text if you are already at the bottom. Code blocks in replies have a Copy button.
 - Light and dark themes follow your OS setting.
-- The sidebar can be resized by dragging.
+- The sidebar can be resized by dragging. Scrollbars appear while the pointer is over the area they scroll.
 
 ## Requirements
 
