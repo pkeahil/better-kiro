@@ -276,6 +276,20 @@ class AcpClient:
             "mcpServers": mcp_servers or []
         })
 
+    async def set_config_option(self, session_id: str, config_id: str, value: str) -> JSON:
+        """
+        Change one of a session's settings (ACP's session config options).
+        Resolves to ``{"configOptions": [...]}``, the session's settings as they
+        are now. Changing the model can add or remove other settings, such as
+        the effort level.
+        """
+
+        return await self.request("session/set_config_option", {
+            "sessionId": session_id,
+            "configId": config_id,
+            "value": value
+        })
+
     async def prompt(self, session_id: str, content: list[JSON]) -> JSON:
         """
         Run one turn. Resolves when the turn ends,

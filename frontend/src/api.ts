@@ -108,6 +108,14 @@ export const listOlderItems = (sessionId: string, before: number, limit = 100) =
     `/sessions/${encodeURIComponent(sessionId)}/items?before=${before}&limit=${limit}`,
   )
 
+// Changes the session's model, agent ("mode") or "effortLevel". The new
+// settings arrive over the WebSocket, like any other change.
+export const setConfigOption = (sessionId: string, optionId: string, value: string) =>
+  request<void>(`/sessions/${encodeURIComponent(sessionId)}/config/${encodeURIComponent(optionId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ value }),
+  })
+
 export const cancelTurn = (sessionId: string) =>
   post(`/sessions/${encodeURIComponent(sessionId)}/cancel`)
 

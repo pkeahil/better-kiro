@@ -89,18 +89,29 @@ export interface ChatState {
   permissions: PermissionRequest[]
   busy: boolean // true while the agent is working on a prompt
   commands: KiroCommand[]
-  settings: SessionSettings
+  configOptions: ConfigOption[]
 }
 
-// What the session is using, as names to show. Each is missing if Kiro didn't
-// say.
-export interface SessionSettings {
-  model?: string
-  agent?: string
+// One thing a setting can be: a model, an agent or an effort level.
+export interface ConfigChoice {
+  value: string
+  name: string
+  description?: string
+  rate?: number // credits a model costs, relative to the others
+  hasEffort?: boolean // a model that has effort levels
+}
+
+// A setting of the session that the user can change: its agent (id "mode"),
+// its "model", and the "effortLevel", which only some models have.
+export interface ConfigOption {
+  id: string
+  name: string
+  currentValue: string | null
+  options: ConfigChoice[]
 }
 
 export function initialChatState(): ChatState {
-  return { start: 0, items: [], permissions: [], busy: false, commands: [], settings: {} }
+  return { start: 0, items: [], permissions: [], busy: false, commands: [], configOptions: [] }
 }
 
 // One change to a conversation. Items are only ever added at the end or
@@ -114,7 +125,7 @@ export type Change =
   | { change: 'permission_removed'; permissionId: string }
   | { change: 'busy'; busy: boolean }
   | { change: 'commands'; commands: KiroCommand[] } // the whole new list
-  | { change: 'settings'; settings: SessionSettings } // the whole new settings
+  | { change: 'config_options'; configOptions: ConfigOption[] } // the whole new list
 
 // An update to an item older than what the page holds.
 export interface MissedUpdate {
@@ -166,8 +177,8 @@ export function applyChanges(state: ChatState, changes: Change[]): MissedUpdate[
         state.commands = change.commands
         break
 
-      case 'settings':
-        state.settings = change.settings
+      case 'config_options':
+        state.configOptions = change.configOptions
         break
     }
   }

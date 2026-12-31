@@ -6,6 +6,7 @@ interface Props {
   status: ConnectionStatus
   busy: boolean
   cwd: string | undefined // the session's working directory
+  settings: string // "model · agent · effort", empty if not known
   onStop: () => void
   onShowInfo: () => void
   onClose: () => void
@@ -19,8 +20,9 @@ const STATUS_LABELS: Record<ConnectionStatus, string> = {
 }
 
 // The bar above the messages: connection status and the session's directory
-// on the left; a Stop button while the agent works, a button for the
-// session's details, and a close button, on the right.
+// on the left; on the right, the session's model, agent and effort, a Stop
+// button while the agent works, a button for the session's details, and a
+// close button.
 export default function ChatHeader(props: Props) {
   return (
     <header class="chat-header">
@@ -34,6 +36,15 @@ export default function ChatHeader(props: Props) {
       </Show>
 
       <span class="chat-header-actions">
+        <Show when={props.settings}>
+          <button
+            class="chat-header-settings-button"
+            title="The model, agent and effort of this session. Click to change them"
+            onClick={() => props.onShowInfo()}
+          >
+            {props.settings}
+          </button>
+        </Show>
         <Show when={props.busy}>
           <span class="busy-label">Working…</span>
           <button class="stop-button" onClick={() => props.onStop()}>

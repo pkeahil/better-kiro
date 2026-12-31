@@ -668,6 +668,33 @@ textarea {
 /* Easier to see than the close button next to it: in the text color, with an
    outline, so it reads as a button. Not filled, so it doesn't pull the eye
    from the conversation. */
+/* The model, agent and effort, as text that opens the session's details. It
+   gives way to the folder when the header is narrow. */
+.chat-header-settings-button {
+  min-width: 0;
+  max-width: 24rem;
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+  background: none;
+  color: var(--color-text-muted);
+  border: none;
+  border-radius: 4px;
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chat-header-settings-button:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.chat-header-settings-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
 .chat-header-info-button {
   display: inline-flex;
   align-items: center;
@@ -2251,6 +2278,31 @@ textarea {
 .session-info-label {
   color: var(--color-text-muted);
   font-size: var(--text-sm);
+}
+
+.session-info-select {
+  margin: 0;
+}
+
+/* A list of the session's choices for a setting. */
+.config-select {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-background);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: var(--text-md);
+}
+
+.config-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.config-select:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
 }
 
 .session-info-text {

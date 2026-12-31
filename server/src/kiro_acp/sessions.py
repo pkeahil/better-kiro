@@ -58,6 +58,11 @@ class SessionBusy(Exception):
     """Raised when a prompt is sent while the previous one is still running."""
 
 
+class InvalidSetting(ValueError):
+    """Raised when a setting, or the value for it, is not one the session
+    offers."""
+
+
 @dataclass(frozen=True)
 class Snapshot:
     """The conversation as it is now, with only its newest items."""
@@ -268,6 +273,29 @@ class SessionManager:
 
         session.apply("session_config", {"configOptions": (result or {}).get("configOptions")})
         return session
+
+    async def set_config_option(self, session_id: str, option_id: str, value: str) -> list[JSON]:
+        """Change one of the session's settings (its model, agent or effort).
+        Returns the settings as they are now.
+
+        The session's subscribers get the new settings too, from Kiro's
+        reply. Raises SessionBusy while a turn is running, since Kiro's
+        behavior for a change in the middle of one isn't known, and
+        InvalidSetting if the session doesn't offer that setting or value.
+        """
+        session = await self.open_session(session_id)
+        if session.turn and not session.turn.done():
+            raise SessionBusy(session_id)
+
+        option = session.conversation.option(option_id)
+        if option is None:
+            raise InvalidSetting(f"this session has no setting {option_id!r}")
+        if value not in [choice["value"] for choice in option["options"]]:
+            raise InvalidSetting(f"{value!r} is not a choice for {option['name']}")
+
+        result = await self._client.set_config_option(session_id, option_id, value)
+        session.apply("session_config", {"configOptions": (result or {}).get("configOptions")})
+        return session.conversation.config_options
 
     async def send_prompt(self, session_id: str, text: str) -> None:
         """Send a prompt to the agent without waiting for the reply.

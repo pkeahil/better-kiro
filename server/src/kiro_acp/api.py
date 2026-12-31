@@ -6,6 +6,7 @@ streamed over a WebSocket (see gateway.py).
     POST /sessions/{id}/open                              -> 204
     POST /sessions/{id}/prompt          {"text"}          -> 202
     POST /sessions/{id}/cancel                            -> 204
+    PUT  /sessions/{id}/config/{option}  {"value"}        -> [the session's settings]
     GET  /sessions/{id}/items?before=&limit=              -> {"start", "items"}
     POST /permissions/{id}              {"optionId"|null, "reason"?} -> 204
     GET  /directories?path=             -> {"path", "directories"}
@@ -108,6 +109,7 @@ from .conversation import PAGE_SIZE
 from .gateway import PROTOCOL_VERSION, GatewayConnection
 from .workspace import Workspace, WorkspaceStore, normalize_folder
 from .sessions import (
+    InvalidSetting,
     PermissionNotFound,
     Session,
     SessionBusy,
@@ -127,6 +129,10 @@ class CreateSessionBody(BaseModel):
 
 class PromptBody(BaseModel):
     text: str
+
+
+class ConfigValueBody(BaseModel):
+    value: str
 
 
 class PermissionBody(BaseModel):
@@ -332,6 +338,10 @@ def create_app(
             status_code=502
         )
 
+    @app.exception_handler(InvalidSetting)
+    async def invalid_setting(request: Request, exc: InvalidSetting) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=422)
+
     @app.exception_handler(SessionBusy)
     async def busy(request: Request, exc: SessionBusy) -> JSONResponse:
         return JSONResponse(
@@ -469,6 +479,18 @@ def create_app(
     ) -> Response:
         await manager.cancel(session_id)
         return Response(status_code=204)
+
+    @app.put("/sessions/{session_id}/config/{option_id}")
+    async def set_config_option(
+        session_id: str,
+        option_id: str,
+        body: ConfigValueBody,
+        manager: SessionManager = Depends(get_manager)
+    ) -> list[JSON]:
+        """Change the session's model, agent (``mode``) or ``effortLevel``.
+        Returns the session's settings as they are now. They are also sent
+        to the session's subscribers, like any other change."""
+        return await manager.set_config_option(session_id, option_id, body.value)
 
     @app.get("/sessions/{session_id}/items")
     async def list_items(

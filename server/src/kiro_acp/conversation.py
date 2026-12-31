@@ -34,9 +34,15 @@ sub-agent (``agentName`` and ``agentToolCallId``).
 * ``commands``: the commands Kiro offers in this session (its skills and
   custom agents), each ``{"name", "description", "hint", "type"}``. A command
   is run by sending ``/name`` at the start of a prompt.
-* ``settings``: what the session is using, as names to show: ``{"model",
-  "agent"}``, when Kiro says. It comes from the ``configOptions`` Kiro returns
-  when a session is created or loaded, and from ``config_option_update``.
+* ``configOptions``: the settings of the session that the app lets the user
+  change: the agent (Kiro's ``mode``), the ``model`` and the ``effortLevel``,
+  when Kiro offers them. Each is ``{"id", "name", "currentValue", "options":
+  [{"value", "name", "description"?, "rate"?, "hasEffort"?}, ...]}``, where
+  ``rate`` is the credits a model costs, relative to the others. They come from
+  the ``configOptions`` Kiro returns when a session is created, loaded or
+  changed, and from ``config_option_update``. Each time, the whole list is
+  replaced: choosing a model with effort levels adds ``effortLevel``, and
+  choosing one without removes it.
 
 ``Conversation.apply`` takes one event and returns the changes it made, as small
 dicts that a frontend can apply to its own copy. The changes are:
@@ -51,7 +57,7 @@ dicts that a frontend can apply to its own copy. The changes are:
 * ``{"change": "permission_removed", "permissionId": "..."}``
 * ``{"change": "busy", "busy": true}``
 * ``{"change": "commands", "commands": [...]}``  the whole new list
-* ``{"change": "settings", "settings": {...}}``  the whole new settings
+* ``{"change": "config_options", "configOptions": [...]}``  the whole new list
 
 Events that don't change anything shown (most of what Kiro sends, such as
 status and usage updates) produce no changes.
@@ -87,7 +93,7 @@ class Conversation:
         self.permissions: list[JSON] = []
         self.busy = False
         self.commands: list[JSON] = []
-        self.settings: JSON = {}
+        self.config_options: list[JSON] = []
         # Where each tool call is, to find it again fast: the position of its
         # item, and its place in that item's children if it is a sub-agent's.
         self._tool_positions: dict[str, tuple[int, int | None]] = {}
@@ -110,7 +116,7 @@ class Conversation:
                 "permissions": self.permissions,
                 "busy": self.busy,
                 "commands": self.commands,
-                "settings": self.settings,
+                "configOptions": self.config_options,
             },
             ensure_ascii=False,
         )
@@ -134,7 +140,7 @@ class Conversation:
             return self._add_item({"kind": "user", "text": data["text"]})
 
         if event_type == "session_config":
-            return self._set_settings(data.get("configOptions") or [])
+            return self._set_config_options(data.get("configOptions") or [])
 
         if event_type == "turn_start":
             return self._set_busy(True)
@@ -181,31 +187,26 @@ class Conversation:
         if kind == "available_commands_update":
             return self._set_commands(update.get("availableCommands") or [])
         if kind == "config_option_update":
-            return self._set_settings(update.get("configOptions") or [])
+            return self._set_config_options(update.get("configOptions") or [])
 
         return []
 
-    def _set_settings(self, options: list[Any]) -> list[JSON]:
-        """Take the model and the agent (Kiro calls it the mode) from a list
-        of config options. Each is ``{"id", "currentValue", "options":
-        [{"value", "name"}, ...]}``, and the options may be in named groups."""
-        wanted = {"model": "model", "mode": "agent"}
-        settings: JSON = dict(self.settings)
-        for option in options:
-            key = wanted.get(option.get("id")) if isinstance(option, dict) else None
-            if key is None:
-                continue
-            value = option.get("currentValue")
-            choices = []
-            for choice in option.get("options") or []:
-                choices.extend(choice.get("options", [choice]) if isinstance(choice, dict) else [])
-            name = next((c.get("name") for c in choices if c.get("value") == value), None)
-            if isinstance(name or value, str):
-                settings[key] = name or value
-        if settings == self.settings:
+    def _set_config_options(self, options: list[Any]) -> list[JSON]:
+        """Replace the settings with the ones from Kiro's list that the app
+        shows, in a smaller form (see ``_trim_option``)."""
+        trimmed = [
+            _trim_option(option)
+            for option in options
+            if isinstance(option, dict) and option.get("id") in CHANGEABLE_OPTIONS
+        ]
+        if trimmed == self.config_options:
             return []
-        self.settings = settings
-        return [{"change": "settings", "settings": settings}]
+        self.config_options = trimmed
+        return [{"change": "config_options", "configOptions": trimmed}]
+
+    def option(self, option_id: str) -> JSON | None:
+        """One of the settings by its id, or None."""
+        return next((o for o in self.config_options if o["id"] == option_id), None)
 
     def _set_commands(self, available: list[Any]) -> list[JSON]:
         commands = []
@@ -456,6 +457,42 @@ def _agent_name(title: str) -> str:
     """Kiro titles a sub-agent's call "Sub-agent: <name>"."""
     prefix = "Sub-agent:"
     return title[len(prefix):].strip() if title.startswith(prefix) else title
+
+
+# The settings the app shows and lets the user change, by Kiro's ids. Kiro has
+# more (autopilot, memory and so on) that the app doesn't offer.
+CHANGEABLE_OPTIONS = ("mode", "model", "effortLevel")
+
+
+def _trim_option(option: JSON) -> JSON:
+    """A setting with only what the app uses. Kiro's choices carry a lot more
+    (the model list alone is several KB), and the whole list is sent with every
+    snapshot. Choices may be in named groups, which are flattened."""
+    choices: list[JSON] = []
+    for choice in option.get("options") or []:
+        if not isinstance(choice, dict):
+            continue
+        # A group holds choices of its own, under "options". A choice doesn't.
+        choices.extend(choice["options"] if "options" in choice else [choice])
+    return {
+        "id": option["id"],
+        "name": option.get("name") or option["id"],
+        "currentValue": option.get("currentValue"),
+        "options": [_trim_choice(choice) for choice in choices if isinstance(choice, dict)],
+    }
+
+
+def _trim_choice(choice: JSON) -> JSON:
+    kiro = (choice.get("_meta") or {}).get("kiro") or {}
+    trimmed: JSON = {"value": choice.get("value"), "name": choice.get("name") or choice.get("value")}
+    if isinstance(choice.get("description"), str):
+        trimmed["description"] = choice["description"]
+    # What a model costs, and whether it has effort levels: for the picker.
+    if isinstance(kiro.get("rateMultiplier"), (int, float)):
+        trimmed["rate"] = kiro["rateMultiplier"]
+    if kiro.get("hasEffort") is True:
+        trimmed["hasEffort"] = True
+    return trimmed
 
 
 # How many lines of the file are shown before and after a replacement.

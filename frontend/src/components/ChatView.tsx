@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from 'solid-js'
-import { cancelTurn, resolvePermission, sendPrompt } from '../api.ts'
+import { cancelTurn, resolvePermission, sendPrompt, setConfigOption } from '../api.ts'
 import type { SessionInfo } from '../api.ts'
+import { settingsSummary } from '../configOptions.ts'
 import type { AppDialog } from '../commands.ts'
 import type { ConnectionStatus } from '../gateway.ts'
 import type { SessionStream } from '../streams.ts'
@@ -140,6 +141,7 @@ export default function ChatView(props: Props) {
         status={props.connection}
         busy={props.stream.chat.busy}
         cwd={props.cwd}
+        settings={settingsSummary(props.stream.chat.configOptions)}
         onStop={() => props.run(() => cancelTurn(props.sessionId))}
         onShowInfo={() => setDialog('session')}
         onClose={props.onClose}
@@ -181,7 +183,9 @@ export default function ChatView(props: Props) {
         <SessionInfoDialog
           sessionId={props.sessionId}
           session={props.session}
-          settings={props.stream.chat.settings}
+          configOptions={props.stream.chat.configOptions}
+          busy={props.stream.chat.busy}
+          onChange={(optionId, value) => props.run(() => setConfigOption(props.sessionId, optionId, value))}
           onClose={() => setDialog(null)}
         />
       </Show>

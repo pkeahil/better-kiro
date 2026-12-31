@@ -1,7 +1,9 @@
 import { For, Show } from 'solid-js'
 import type { SessionInfo } from '../api.ts'
-import type { SessionSettings } from '../chat.ts'
+import type { ConfigOption } from '../chat.ts'
+import { optionOf } from '../configOptions.ts'
 import { fullDate } from '../time.ts'
+import ConfigSelect from './ConfigSelect.tsx'
 import CopyButton from './CopyButton.tsx'
 import Dialog from './Dialog.tsx'
 
@@ -9,7 +11,10 @@ interface Props {
   sessionId: string
   // The session as the sidebar lists it. Missing if the list hasn't loaded it.
   session: SessionInfo | undefined
-  settings: SessionSettings
+  configOptions: ConfigOption[]
+  // True while the agent works. The settings can't be changed then.
+  busy: boolean
+  onChange: (optionId: string, value: string) => void
   onClose: () => void
 }
 
@@ -42,8 +47,8 @@ function InfoCode(props: { field: Field }) {
 }
 
 // Details about one session: what it is called, when it was made and last
-// used, what it runs on, where it lives, and commands to continue it or look
-// inside it from a terminal.
+// used, what it runs on (and lists to change that), where it lives, and
+// commands to continue it or look inside it from a terminal.
 export default function SessionInfoDialog(props: Props) {
   const session = () => props.session
 
@@ -57,10 +62,9 @@ export default function SessionInfoDialog(props: Props) {
       ...(updated ? [{ label: 'Last active', value: fullDate(updated) }] : []),
     ]
   }
-  const runsOn = (): Field[] => [
-    ...(props.settings.model ? [{ label: 'Model', value: props.settings.model }] : []),
-    ...(props.settings.agent ? [{ label: 'Agent', value: props.settings.agent }] : []),
-  ]
+  // The model, the agent and, for a model that has them, the effort levels.
+  const settings = (): ConfigOption[] =>
+    ['model', 'mode', 'effortLevel'].flatMap((id) => optionOf(props.configOptions, id) ?? [])
   const where = (): Field[] => [
     { label: 'Session ID', value: props.sessionId },
     ...(session() ? [{ label: 'Folder', value: session()!.cwd }] : []),
@@ -88,9 +92,18 @@ export default function SessionInfoDialog(props: Props) {
           </div>
         </Show>
 
-        <Show when={runsOn().length > 0}>
+        <Show when={settings().length > 0}>
           <div class="session-info-group session-info-columns">
-            <For each={runsOn()}>{(field) => <InfoField field={field} />}</For>
+            <For each={settings()}>
+              {(option) => (
+                <ConfigSelect
+                  option={option}
+                  disabled={props.busy}
+                  disabledReason="Wait for the current turn to finish"
+                  onChange={(value) => props.onChange(option.id, value)}
+                />
+              )}
+            </For>
           </div>
         </Show>
 
